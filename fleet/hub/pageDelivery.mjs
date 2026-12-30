@@ -50,6 +50,8 @@ export function deliveryTarget(artifact, chats) {
 
 /** The message the publishing chat receives. */
 export function deliveryText(artifact, submission, pageUrl) {
+  // A living doc's own message (a comment, an editing session): already written for the agent.
+  if (submission.notice) return submission.text;
   return [
     `[Hub] ${submission.by ?? "Someone"} sent this from your page "${artifact.title}"${pageUrl ? ` (${pageUrl})` : ""}:`,
     "",
@@ -65,7 +67,10 @@ export function deliveryText(artifact, submission, pageUrl) {
  *
  * @returns {{ submission: object, repeat: boolean }}
  */
-export function recordSubmission(artifact, { at, by, text, id, target, round = null }) {
+export function recordSubmission(
+  artifact,
+  { at, by, text, id, target, round = null, notice = false },
+) {
   const last = artifact.submissions?.at(-1);
   if (
     last &&
@@ -80,6 +85,7 @@ export function recordSubmission(artifact, { at, by, text, id, target, round = n
     by,
     text,
     ...(typeof round === "number" ? { round } : {}),
+    ...(notice ? { notice: true } : {}),
     ...(target ? { delivery: { id: `fleet-wake:page-${id}`, ...target } } : {}),
   };
   artifact.submissions = [...(artifact.submissions ?? []), submission].slice(-50);
@@ -146,7 +152,7 @@ export function dropActedOn(artifact) {
   const round = artifact?.round ?? null;
   const readAt = artifact?.leadReadAt ? Date.parse(artifact.leadReadAt) : null;
   for (const submission of artifact?.submissions ?? []) {
-    if (submission.delivery?.status !== "queued") continue;
+    if (submission.delivery?.status !== "queued" || submission.notice) continue;
     const reason =
       round !== null && typeof submission.round === "number" && submission.round < round
         ? `the lead already moved on to round ${round}`

@@ -84,7 +84,19 @@ import {
   restoredTabs,
   versionRecord,
   versionSummary,
+  wordDiff,
 } from "./livingDocs.mjs";
+import {
+  acceptedHtml,
+  anchorOn,
+  cleanComment,
+  commentNotice,
+  displayName,
+  editNotice,
+  htmlText,
+  MAX_COMMENT,
+  suggestionMeta,
+} from "./docNotes.mjs";
 import {
   deliveryJobs,
   deliveryTarget,
@@ -824,6 +836,10 @@ function docChanged(doc) {
   const line = `event: version\ndata: ${JSON.stringify({ version: doc.version, tab: last?.tab ?? null })}\n\n`;
   for (const res of docListeners.get(doc.id) ?? []) res.write(line);
 }
+/** A comment or suggestion changed: open pages re-read the doc's notes. */
+function docNotesChanged(id) {
+  for (const res of docListeners.get(id) ?? []) res.write("event: notes\ndata: {}\n\n");
+}
 function handleDocEvents(id, req, res) {
   res.writeHead(200, {
     ...CORS,
@@ -1016,7 +1032,9 @@ async function handleArtifacts(pathname, req, res, login, owner) {
     }
     const body =
       artifact.kind === "doc"
-        ? docPage(artifact, ARTIFACT_ASSETS.themeHead)
+        ? docPage(artifact, ARTIFACT_ASSETS.themeHead, {
+            editing: HUB_FLAGS.docEditing && docs?.has(artifact.id) === true,
+          })
         : artifactPage(artifact);
     res.writeHead(200, {
       "content-type": "text/html; charset=utf-8",
@@ -1282,13 +1300,41 @@ async function publishDoc(id, create, body, title, reply, login) {
       createdBy: existing?.createdBy ?? login,
       updatedAt: at,
     };
+    const suggested = [];
+    if (existing && HUB_FLAGS.docEditing && docs?.has(id)) {
+      const kept = keepWrittenTabs(existing, doc.tabs);
+      doc.tabs = kept.tabs;
+      const author = cleanAuthor(body.author);
+      for (const { tab, html } of kept.over)
+        suggested.push(
+          (await addTabSuggestion(existing, tab, html, { by: login, author, at })).suggestion_id,
+        );
+      const same =
+        title === existing.title &&
+        JSON.stringify(doc.tabs.map(({ key, title: t, html }) => [key, t, html])) ===
+          JSON.stringify(existing.tabs.map(({ key, title: t, html }) => [key, t, html]));
+      if (same)
+        return {
+          status: 200,
+          body: { id, version: existing.version, unchanged: true, suggested },
+        };
+      doc.tabs = doc.tabs.map((tab) => {
+        const was = existing.tabs.find((entry) => entry.key === tab.key);
+        return was && was.html === tab.html && was.title === tab.title
+          ? { ...tab, version: was.version }
+          : { ...tab, version };
+      });
+    }
     await writeDocVersion(doc, {
       change: create ? "published" : "updated",
       by: login,
       author: cleanAuthor(body.author),
       at,
     });
-    return { status: create ? 201 : 200, body: { id, version } };
+    return {
+      status: create ? 201 : 200,
+      body: { id, version, ...(suggested.length ? { suggested } : {}) },
+    };
   });
   reply(outcome.status, outcome.body);
   return true;
@@ -1297,10 +1343,12 @@ async function publishDoc(id, create, body, title, reply, login) {
 /** A living doc's own routes: its event stream, versions, one-tab edits and restore. */
 async function handleDocRoutes(pathname, req, res, reply, login, owner) {
   const route = pathname.match(
-    /^\/fleet\/artifacts\/([a-z0-9]{12})\/(events|versions|restore|tabs)(?:\/([a-z0-9-]{1,32}))?$/,
+    /^\/fleet\/artifacts\/([a-z0-9]{12})\/(events|versions|restore|tabs|comments|suggestions)(?:\/([a-z0-9-]{1,32}))?$/,
   );
   if (!route) return false;
   const [, id, action, sub] = route;
+  if ((action === "comments" || action === "suggestions") && HUB_FLAGS.docEditing)
+    return handleDocNotes(id, action, sub, req, reply, login, owner);
   if (action === "events" && req.method === "GET" && !sub) {
     const doc = await readArtifact(id);
     if (doc?.kind !== "doc") return (reply(404, { error: "not-found" }), true);
@@ -1350,14 +1398,28 @@ async function handleDocRoutes(pathname, req, res, reply, login, owner) {
           status: 200,
           body: { id, version: doc.version, unchanged: true },
         };
+      const person = body?.editor === "page";
+      const editing = HUB_FLAGS.docEditing && docs?.has(id) === true;
+      if (editing && !person && current && writtenOver(current, body.html)) {
+        const suggestion = await addTabSuggestion(doc, current, body.html, {
+          by: login,
+          author,
+          at,
+        });
+        return {
+          status: 200,
+          body: { id, version: doc.version, suggested: suggestion.suggestion_id },
+        };
+      }
       Object.assign(doc, { tabs: edited.tabs, version, updatedAt: at });
       await writeDocVersion(doc, {
         change: "tab",
         tab: sub,
         by: login,
-        author,
+        author: person ? null : author,
         at,
       });
+      if (editing && person) noteEditSession(doc, sub, current?.html ?? "", login);
       return { status: 200, body: { id, version } };
     }
     const from = Number(body?.version);
@@ -1382,6 +1444,271 @@ async function handleDocRoutes(pathname, req, res, reply, login, owner) {
     });
     return { status: 200, body: { id, version, restoredFrom: from } };
   });
+  reply(outcome.status, outcome.body);
+  return true;
+}
+
+// Comments on a doc's words and edits agents suggest. An agent never writes over text that
+// is there: its tab write becomes a suggestion Rigo accepts or turns down. The agents' own working
+// doc tab ("work") is theirs to write.
+const AGENT_TAB = "work";
+const newNoteId = () => NodeCrypto.randomBytes(6).toString("hex");
+/** Whether writing `html` over `tab` would replace words someone wrote. */
+const writtenOver = (tab, html) =>
+  tab.key !== AGENT_TAB &&
+  typeof html === "string" &&
+  tab.html !== html &&
+  htmlText(tab.html).trim() !== "";
+/** A whole publish's tabs with every written tab it would replace kept as it is (`over` lists them). */
+function keepWrittenTabs(existing, tabs) {
+  const over = [];
+  const kept = tabs.map((tab) => {
+    const was = existing.tabs.find((entry) => entry.key === tab.key);
+    if (!was || !writtenOver(was, tab.html)) return tab;
+    over.push({ tab: was, html: tab.html });
+    return { ...tab, html: was.html };
+  });
+  for (const was of existing.tabs)
+    if (!kept.some((tab) => tab.key === was.key) && htmlText(was.html).trim())
+      kept.push({ ...was });
+  return { tabs: kept, over };
+}
+async function addTabSuggestion(doc, tab, html, { by, author, at }) {
+  const quote = htmlText(tab.html);
+  const suggestion = {
+    suggestion_id: newNoteId(),
+    doc_id: doc.id,
+    tab: tab.key,
+    version: doc.version,
+    anchor_start: 0,
+    anchor_end: quote.length,
+    quote,
+    replacement: html,
+    note: null,
+    by,
+    author,
+    channel: "tab",
+    at,
+  };
+  await docs.addSuggestion(suggestion);
+  docNotesChanged(doc.id);
+  return suggestion;
+}
+const tabTitleOf = (doc, key) => doc.tabs.find((tab) => tab.key === key)?.title ?? key;
+
+/** A message for the chat the doc belongs to, sent like a page's Send (queued until collected). */
+async function tellDocChat(doc, message, by, at) {
+  if (!doc.thread?.threadId) return;
+  const target = deliveryTarget(doc, pageChats());
+  const { submission } = recordSubmission(doc, {
+    at,
+    by,
+    text: message,
+    id: newNoteId(),
+    target,
+    notice: true,
+  });
+  if (submission.delivery?.status === "queued") queuedPages.add(doc.id);
+  else log("doc notice not delivered", { id: doc.id, reason: target.reason });
+  await writeArtifact(doc);
+}
+
+// One message per editing session, not per save: sent once Rigo stops editing the doc a while.
+const EDIT_SESSION_MS = Number(process.env.HUB_DOC_EDIT_SESSION_MS) || 90_000;
+const editSessions = new Map();
+function noteEditSession(doc, key, before, by) {
+  let session = editSessions.get(doc.id);
+  if (!session) {
+    session = { by, from: doc.version - 1, tabs: new Map(), timer: null };
+    editSessions.set(doc.id, session);
+  }
+  if (!session.tabs.has(key)) session.tabs.set(key, before);
+  clearTimeout(session.timer);
+  session.timer = setTimeout(() => void endEditSession(doc.id), EDIT_SESSION_MS);
+  session.timer.unref?.();
+}
+async function endEditSession(id) {
+  const session = editSessions.get(id);
+  editSessions.delete(id);
+  if (!session) return;
+  await serialized(async () => {
+    const doc = await readArtifact(id);
+    if (doc?.kind !== "doc") return;
+    const tabs = [...session.tabs]
+      .map(([key, before]) => {
+        const tab = doc.tabs.find((entry) => entry.key === key);
+        return tab && tab.html !== before ? { title: tab.title, before, after: tab.html } : null;
+      })
+      .filter(Boolean);
+    if (tabs.length === 0) return;
+    const message = editNotice(
+      doc,
+      { by: session.by, from: session.from, to: doc.version, tabs },
+      wordDiff,
+    );
+    await tellDocChat(doc, message, session.by, new Date().toISOString());
+  }).catch((error) => log("doc edit notice failed", { id, error: String(error) }));
+}
+
+/** A doc's comments and suggestions: read them, comment, reply, resolve, suggest, decide. */
+async function handleDocNotes(id, action, sub, req, reply, login, owner) {
+  if (!docs?.has(id)) {
+    const doc = await readArtifact(id);
+    if (doc?.kind !== "doc") return (reply(404, { error: "not-found" }), true);
+    return (
+      reply(503, {
+        error:
+          "Comments and suggestions need the doc in the hub's database; this doc is still a file.",
+      }),
+      true
+    );
+  }
+  if (req.method === "GET" && !sub) return (reply(200, await docs.notes(id)), true);
+  if (req.method !== "POST") return (reply(405, { error: "method-not-allowed" }), true);
+  if (!owner) return (reply(403, { error: "Only the hub's owners can change this doc." }), true);
+  const body = (await readJsonBody(req)) ?? {};
+  const person = body.editor === "page";
+  const outcome = await serialized(async () => {
+    const doc = await readArtifact(id);
+    if (doc?.kind !== "doc") return { status: 404, body: { error: "not-found" } };
+    const at = new Date().toISOString();
+    if (action === "comments" && !sub) {
+      const clean = cleanComment(body);
+      if (clean.error) return { status: 400, body: { error: clean.error } };
+      let thread = null;
+      let tab;
+      let anchor = { start: null, end: null, quote: null };
+      if (clean.parent) {
+        thread = await docs.comment(clean.parent);
+        if (!thread || thread.doc_id !== id || thread.parent_id)
+          return { status: 404, body: { error: `no thread ${clean.parent} on this doc` } };
+        tab = thread.tab;
+      } else {
+        const on = doc.tabs.find((entry) => entry.key === body.tab);
+        if (!on) return { status: 400, body: { error: `no tab "${body.tab}" on this doc` } };
+        const found = anchorOn(htmlText(on.html), body);
+        if (found.error) return { status: 400, body: { error: found.error } };
+        anchor = found;
+        tab = on.key;
+      }
+      const comment = {
+        comment_id: newNoteId(),
+        doc_id: id,
+        parent_id: clean.parent,
+        tab,
+        version: doc.version,
+        anchor_start: anchor.start,
+        anchor_end: anchor.end,
+        quote: anchor.quote,
+        body: clean.body,
+        by: login,
+        author: person ? null : clean.author,
+        channel: person ? "hub" : "agent",
+        at,
+      };
+      await docs.addComment(comment);
+      if (thread?.resolved_at) await docs.resolveComment(thread.comment_id, null, null);
+      if (person)
+        await tellDocChat(
+          doc,
+          commentNotice(doc, tabTitleOf(doc, tab), comment, thread),
+          login,
+          at,
+        );
+      return { status: 201, body: { comment: { ...comment, resolved_at: null } } };
+    }
+    if (action === "comments") {
+      const thread = await docs.comment(sub);
+      if (!thread || thread.doc_id !== id || thread.parent_id)
+        return { status: 404, body: { error: `no thread ${sub} on this doc` } };
+      if (body.action !== "resolve" && body.action !== "reopen")
+        return { status: 400, body: { error: "expected { action: 'resolve' | 'reopen' }" } };
+      await docs.resolveComment(sub, body.action === "resolve" ? at : null, login);
+      return { status: 200, body: { id: sub, resolved: body.action === "resolve" } };
+    }
+    if (!sub) {
+      const on = doc.tabs.find((entry) => entry.key === body.tab);
+      if (!on) return { status: 400, body: { error: `no tab "${body.tab}" on this doc` } };
+      if (typeof body.replace !== "string" || body.replace.length > MAX_COMMENT)
+        return {
+          status: 400,
+          body: {
+            error: "expected { find, replace } (replace: the new words, '' to take them out)",
+          },
+        };
+      const found = anchorOn(htmlText(on.html), { quote: body.find, start: body.start });
+      if (found.error) return { status: 400, body: { error: found.error } };
+      if (found.quote === body.replace)
+        return { status: 400, body: { error: "that suggestion changes nothing" } };
+      const meta = suggestionMeta(body);
+      const suggestion = {
+        suggestion_id: newNoteId(),
+        doc_id: id,
+        tab: on.key,
+        version: doc.version,
+        anchor_start: found.start,
+        anchor_end: found.end,
+        quote: found.quote,
+        replacement: body.replace,
+        note: meta.note,
+        by: login,
+        author: person ? null : meta.author,
+        channel: person ? "hub" : "agent",
+        at,
+      };
+      await docs.addSuggestion(suggestion);
+      return { status: 201, body: { suggestion: { ...suggestion, status: "open" } } };
+    }
+    const suggestion = await docs.suggestion(sub);
+    if (!suggestion || suggestion.doc_id !== id)
+      return { status: 404, body: { error: `no suggestion ${sub} on this doc` } };
+    if (suggestion.status !== "open")
+      return {
+        status: 409,
+        body: {
+          error: `It was already ${suggestion.status === "accepted" ? "accepted" : "turned down"}.`,
+        },
+      };
+    if (body.action !== "accept" && body.action !== "decline")
+      return { status: 400, body: { error: "expected { action: 'accept' | 'decline' }" } };
+    const who = displayName(null, login);
+    const where = `"${doc.title}" › ${tabTitleOf(doc, suggestion.tab)}`;
+    if (body.action === "decline") {
+      await docs.decideSuggestion(sub, { status: "declined", at, by: login });
+      if (suggestion.channel !== "hub")
+        await tellDocChat(
+          doc,
+          `[Hub] ${who} turned down your suggested edit on ${where}${suggestion.channel === "tab" ? " (your whole-tab write)" : `: "${suggestion.quote.slice(0, 120)}" → "${suggestion.replacement.slice(0, 120)}"`}. His text stays as it is.`,
+          login,
+          at,
+        );
+      return { status: 200, body: { id: sub, status: "declined" } };
+    }
+    const tab = doc.tabs.find((entry) => entry.key === suggestion.tab);
+    if (!tab) return { status: 409, body: { error: "That tab isn't on the doc any more." } };
+    const made = acceptedHtml(tab.html, suggestion);
+    if (made.error) return { status: 409, body: { error: made.error } };
+    const version = doc.version + 1;
+    const edited = editTab(doc, { key: tab.key, html: made.html }, version);
+    if (edited.error) return { status: edited.status, body: { error: edited.error } };
+    Object.assign(doc, { tabs: edited.tabs, version, updatedAt: at });
+    await writeDocVersion(doc, { change: "tab", tab: tab.key, by: login, author: null, at });
+    await docs.decideSuggestion(sub, {
+      status: "accepted",
+      at,
+      by: login,
+      appliedVersion: version,
+    });
+    if (suggestion.channel !== "hub")
+      await tellDocChat(
+        doc,
+        `[Hub] ${who} accepted your suggested edit on ${where} (now v${version}).`,
+        login,
+        at,
+      );
+    return { status: 200, body: { id: sub, status: "accepted", version } };
+  });
+  if (outcome.status < 300) docNotesChanged(id);
   reply(outcome.status, outcome.body);
   return true;
 }

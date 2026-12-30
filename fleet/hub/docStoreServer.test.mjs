@@ -42,6 +42,8 @@ async function startHub(data, flag) {
         HUB_STORE: "sqlite",
         HUB_DATABASE_URL: "",
         [FLAG]: flag,
+        // Doc editing has its own tests (docNotesServer.test.mjs): here agents edit directly.
+        "HUB_FLAG_dc8b3997f2c0-ok": "off",
         HUB_PORT: String(port),
         HUB_CONNECTOR_PORT: String(await freePort()),
         HUB_DATA: data,
