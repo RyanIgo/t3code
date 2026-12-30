@@ -12,6 +12,8 @@ import { DOC_TABLES } from "./hubSchema.mjs";
 
 const DOCS = DOC_TABLES.docs.name;
 const VERSIONS = DOC_TABLES.versions.name;
+const COMMENTS = DOC_TABLES.comments.name;
+const SUGGESTIONS = DOC_TABLES.suggestions.name;
 export const DOCS_MIGRATION = NodePath.join(
   NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)),
   "migrations",
@@ -136,6 +138,13 @@ const versionRecordOf = (row) => ({
   ...(row.tabs !== undefined ? { tabs: row.tabs } : {}),
 });
 
+/** A comment or suggestion row as JSON for the page and agents: times as ISO text. @param {any} row */
+const noteOf = (row) => {
+  const out = { ...row };
+  for (const key of ["at", "resolved_at", "decided_at"]) if (key in out) out[key] = iso(out[key]);
+  return out;
+};
+
 /**
  * The Postgres doc store. `ids` is filled by `load()` and kept current, so the hub can tell a doc
  * held here from a file artifact without asking the database.
@@ -190,6 +199,96 @@ export function pgDocStore({ db }) {
         await q.query(INSERT_VERSION, versionValues(record));
       });
       ids.add(doc.id);
+    },
+    /** Every comment and suggestion on the doc, oldest first, as the page reads them. */
+    async notes(/** @type {string} */ id) {
+      const [comments, suggestions] = await Promise.all([
+        db.query(`SELECT * FROM ${COMMENTS} WHERE doc_id = $1 ORDER BY at, comment_id`, [id]),
+        db.query(`SELECT * FROM ${SUGGESTIONS} WHERE doc_id = $1 ORDER BY at, suggestion_id`, [id]),
+      ]);
+      return {
+        comments: comments.rows.map(noteOf),
+        suggestions: suggestions.rows.map(noteOf),
+      };
+    },
+    async comment(/** @type {string} */ commentId) {
+      const { rows } = await db.query(`SELECT * FROM ${COMMENTS} WHERE comment_id = $1`, [
+        commentId,
+      ]);
+      return rows[0] ? noteOf(rows[0]) : null;
+    },
+    async addComment(/** @type {any} */ c) {
+      await db.query(
+        `INSERT INTO ${COMMENTS} (comment_id, doc_id, parent_id, tab, version, anchor_start,
+           anchor_end, quote, body, by, author, channel, at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::timestamptz)`,
+        [
+          c.comment_id,
+          c.doc_id,
+          c.parent_id,
+          c.tab,
+          c.version,
+          c.anchor_start,
+          c.anchor_end,
+          c.quote,
+          c.body,
+          c.by,
+          c.author,
+          c.channel,
+          c.at,
+        ],
+      );
+    },
+    /** Resolve (`at` set) or reopen (`at` null) a thread. */
+    async resolveComment(
+      /** @type {string} */ commentId,
+      /** @type {string | null} */ at,
+      /** @type {string | null} */ by,
+    ) {
+      await db.query(
+        `UPDATE ${COMMENTS} SET resolved_at = $2::timestamptz, resolved_by = $3 WHERE comment_id = $1`,
+        [commentId, at, at ? by : null],
+      );
+    },
+    async suggestion(/** @type {string} */ suggestionId) {
+      const { rows } = await db.query(`SELECT * FROM ${SUGGESTIONS} WHERE suggestion_id = $1`, [
+        suggestionId,
+      ]);
+      return rows[0] ? noteOf(rows[0]) : null;
+    },
+    async addSuggestion(/** @type {any} */ s) {
+      await db.query(
+        `INSERT INTO ${SUGGESTIONS} (suggestion_id, doc_id, tab, version, anchor_start, anchor_end,
+           quote, replacement, note, by, author, channel, at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::timestamptz)`,
+        [
+          s.suggestion_id,
+          s.doc_id,
+          s.tab,
+          s.version,
+          s.anchor_start,
+          s.anchor_end,
+          s.quote,
+          s.replacement,
+          s.note,
+          s.by,
+          s.author,
+          s.channel,
+          s.at,
+        ],
+      );
+    },
+    /** Turned down, or accepted with the version accepting it made. Only an open one changes. */
+    async decideSuggestion(
+      /** @type {string} */ suggestionId,
+      /** @type {{ status: string, at: string, by: string | null, appliedVersion?: number | null }} */ decision,
+    ) {
+      const { rows } = await db.query(
+        `UPDATE ${SUGGESTIONS} SET status = $2, decided_at = $3::timestamptz, decided_by = $4,
+           applied_version = $5 WHERE suggestion_id = $1 AND status = 'open' RETURNING suggestion_id`,
+        [suggestionId, decision.status, decision.at, decision.by, decision.appliedVersion ?? null],
+      );
+      return rows.length > 0;
     },
     /** The doc's other parts changed (its state, submissions, history): no new version. */
     async saveHead(/** @type {any} */ doc) {

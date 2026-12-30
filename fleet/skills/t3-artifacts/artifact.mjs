@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Publish and read fleet hub artifacts: `publish <spec.json | ->`, `read <id>`, `list`, and for
-// living docs `tab`, `versions`, `restore`.
+// living docs `tab`, `versions`, `restore`, `comments`, `comment`, `suggest`.
 // Specs and usage are in SKILL.md. The hub address comes from T3_FLEET_HUB_URL or
 // ~/.config/t3-fleet/hub-url; Tailscale identifies this machine to the hub. Node 18+.
 import * as NodeFS from "node:fs";
@@ -203,11 +203,106 @@ async function tab(args) {
         tab: key,
         version: body.version,
         unchanged: body.unchanged === true,
+        ...(body.suggested ? { suggested: body.suggested } : {}),
         url: `${hub}/a/${id}`,
       },
       null,
       2,
     ),
+  );
+  if (body.suggested)
+    console.error(
+      "That tab has words Rigo or someone wrote, so your write went in as a suggestion he accepts or turns down; the text is unchanged until he does. Smaller changes read better: suggest <id> <tab> --find … --replace ….",
+    );
+}
+
+/** The doc's comment threads and open suggestions, newest last. */
+async function comments(args) {
+  const [id] = args;
+  if (!/^[a-z0-9]{12}$/.test(id ?? "")) fail("Usage: node artifact.mjs comments <id> [--all]");
+  const all = args.includes("--all");
+  const { body } = await call(`/fleet/artifacts/${id}/comments`);
+  const threads = body.comments.filter((c) => !c.parent_id && (all || !c.resolved_at));
+  for (const thread of threads) {
+    console.log(
+      `thread ${thread.comment_id}  [${thread.tab}]${thread.resolved_at ? " (resolved)" : ""}  on "${thread.quote}"`,
+    );
+    for (const c of [thread, ...body.comments.filter((r) => r.parent_id === thread.comment_id)])
+      console.log(`  ${c.at}  ${c.author ?? c.by}: ${c.body}`);
+  }
+  const open = body.suggestions.filter((s) => all || s.status === "open");
+  for (const s of open)
+    console.log(
+      `suggestion ${s.suggestion_id}  [${s.tab}] ${s.status}  by ${s.author ?? s.by}: ${s.channel === "tab" ? "the whole tab" : `"${s.quote}" -> "${s.replacement}"`}`,
+    );
+  if (threads.length + open.length === 0)
+    console.log(all ? "No comments or suggestions." : "No open comments or suggestions.");
+}
+
+/** A reply on a thread, or a new comment on words in a tab. */
+async function comment(args) {
+  const [id, maybeTab] = args;
+  const reply = option(args, "--reply");
+  const on = option(args, "--on");
+  const named = new Set(["--reply", "--on", "--author"]);
+  const free = args.slice(1).filter((arg, at, list) => !named.has(arg) && !named.has(list[at - 1]));
+  const text = reply ? free[0] : free[1];
+  if (!/^[a-z0-9]{12}$/.test(id ?? "") || !text || (!reply && (!maybeTab || !on)))
+    fail(
+      'Usage: node artifact.mjs comment <id> --reply <thread id> "<text>" [--author "<who you are>"]\n   or: node artifact.mjs comment <id> <tab> --on "<exact words>" "<text>" [--author "<who you are>"]',
+    );
+  const { body } = await call(`/fleet/artifacts/${id}/comments`, {
+    method: "POST",
+    body: JSON.stringify({
+      body: text,
+      ...(reply ? { parent: reply } : { tab: maybeTab, quote: on }),
+      ...(option(args, "--author") ? { author: option(args, "--author") } : {}),
+    }),
+  });
+  console.log(
+    JSON.stringify(
+      {
+        comment: body.comment.comment_id,
+        thread: body.comment.parent_id ?? body.comment.comment_id,
+      },
+      null,
+      2,
+    ),
+  );
+}
+
+/** An edit Rigo accepts or turns down: these exact words in the tab replaced by new ones. */
+async function suggest(args) {
+  const [id, key] = args;
+  const find = option(args, "--find");
+  const replace = option(args, "--replace");
+  if (!/^[a-z0-9]{12}$/.test(id ?? "") || !key || !find || replace === undefined)
+    fail(
+      'Usage: node artifact.mjs suggest <id> <tab> --find "<exact words>" --replace "<new words>" [--note "<why, a line>"] [--reply <thread id>] [--author "<who you are>"]',
+    );
+  const author = option(args, "--author");
+  const { body } = await call(`/fleet/artifacts/${id}/suggestions`, {
+    method: "POST",
+    body: JSON.stringify({
+      tab: key,
+      find,
+      replace,
+      ...(option(args, "--note") ? { note: option(args, "--note") } : {}),
+      ...(author ? { author } : {}),
+    }),
+  });
+  const thread = option(args, "--reply");
+  if (thread)
+    await call(`/fleet/artifacts/${id}/comments`, {
+      method: "POST",
+      body: JSON.stringify({
+        parent: thread,
+        body: `Suggested an edit: "${find}" -> "${replace}"${option(args, "--note") ? ` (${option(args, "--note")})` : ""}. Accept or turn it down beside the text.`,
+        ...(author ? { author } : {}),
+      }),
+    });
+  console.log(
+    JSON.stringify({ suggestion: body.suggestion.suggestion_id, status: "open" }, null, 2),
   );
 }
 
@@ -241,7 +336,10 @@ else if (command === "list") await list();
 else if (command === "tab") await tab([arg, ...rest]);
 else if (command === "versions") await versions(arg);
 else if (command === "restore") await restore([arg, ...rest]);
+else if (command === "comments") await comments([arg, ...rest]);
+else if (command === "comment") await comment([arg, ...rest]);
+else if (command === "suggest") await suggest([arg, ...rest]);
 else
   fail(
-    "Usage: node artifact.mjs publish <spec.json | -> | read <id> | list | tab <id> <tab> <file> | versions <id> | restore <id> <version>",
+    "Usage: node artifact.mjs publish <spec.json | -> | read <id> | list | tab <id> <tab> <file> | versions <id> | restore <id> <version> | comments <id> | comment <id> … | suggest <id> <tab> …",
   );

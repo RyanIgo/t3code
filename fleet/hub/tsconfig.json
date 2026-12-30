@@ -15,6 +15,7 @@
     "migrate.mjs",
     "hubSchema.mjs",
     "docStore.mjs",
+    "docNotes.mjs",
     "hubRows.mjs",
     "pgStore.mjs",
     "storeCheck.mjs",

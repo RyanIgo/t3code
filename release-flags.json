@@ -71,6 +71,11 @@
       "what": "Living docs (charters' tabs and their versions) are read and saved in the hub's database; the doc files move in once, keeping ids, versions and links",
       "item": "#235 M9 Living docs in Postgres: charter docs and their versions move into the database so you can give feedback by text and other channels"
     },
+    "dc8b3997f2c0-ok": {
+      "stage": "dev",
+      "what": "Charter docs: click a paragraph to edit it in place (saves on its own), select words to comment, agents answer in the thread or suggest edits you accept or turn down; versions show who changed what",
+      "item": "#249 Charter docs you edit in place and comment on, like Notion"
+    },
     "cb1825a18440-ok": {
       "stage": "dev",
       "what": "Sidebar agent cards say 'N with the agent' for items no helper is on, and keep 'building' for items a working helper is building",

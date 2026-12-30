@@ -65,6 +65,14 @@ read and restore.
   A refusal means someone changed that tab after the version you read: `read <id>`, redo your
   edit on top, send again. Each tab is an HTML fragment (headings, paragraphs, lists, tables).
 - `versions <id>` lists the changes; `restore <id> <version>` puts an old one back as the newest.
+- **Rigo edits the text and comments on it in place.** Each comment, and each of his editing
+  sessions, reaches your chat as a `[Hub]` message. His words stand: take them into your work.
+  - Answer a comment in its thread: `node artifact.mjs comment <id> --reply <thread id> "<answer>" --author "<who you are>"`.
+  - Never write over his text. Propose a change he accepts or turns down:
+    `node artifact.mjs suggest <id> <tab> --find "<exact words>" --replace "<new words>" --note "<why>" [--reply <thread id>] --author "<who you are>"`.
+    A `tab` write over words already there goes in as one whole-tab suggestion instead (`suggested`
+    in its answer); an empty tab, a new tab and your own working doc tab are written directly.
+  - `comments <id>` lists the open threads and suggestions (`--all` for resolved and decided ones).
 
 ## Mockups
 
