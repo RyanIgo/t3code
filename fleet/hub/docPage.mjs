@@ -56,7 +56,7 @@ ins{text-decoration:none;color:var(--success-foreground,#1a7f37);background:colo
 .editable>*{border-radius:5px}
 .editable>:hover{background:color-mix(in srgb,var(--foreground,#1f2328) 3%,transparent)}
 .editable>.cur{box-shadow:0 0 0 2px color-mix(in srgb,var(--primary,#2f5bd3) 55%,transparent);background:none}
-.tools{position:absolute;left:14px;z-index:3;display:flex;gap:2px;padding:3px;border:1px solid var(--border,#d0d7de);border-radius:8px;background:var(--background,#fff);box-shadow:0 2px 8px rgba(0,0,0,.12)}
+.tools{position:absolute;right:14px;z-index:3;display:flex;gap:2px;padding:3px;border:1px solid var(--border,#d0d7de);border-radius:8px;background:var(--background,#fff);box-shadow:0 2px 8px rgba(0,0,0,.12)}
 .tools button{border:0;min-width:28px;padding:3px 7px}
 .float{position:absolute;z-index:3;font-size:12px;box-shadow:0 2px 8px rgba(0,0,0,.12)}
 .saved{font-size:12px;color:var(--muted-foreground,#59636e)}.saved.bad{color:var(--destructive,#cf222e)}
@@ -64,7 +64,8 @@ ins{text-decoration:none;color:var(--success-foreground,#1a7f37);background:colo
 mark.c{background:color-mix(in srgb,#d4a000 26%,transparent);color:inherit;border-bottom:2px solid color-mix(in srgb,#d4a000 70%,transparent);cursor:pointer;border-radius:2px}
 mark.c.on{background:color-mix(in srgb,#d4a000 45%,transparent)}
 mark.c.done{background:none;border-bottom-style:dotted}
-del.sg{cursor:pointer}ins.sg{cursor:pointer;margin-left:.2em}
+del.sg,ins.sg{cursor:pointer}
+.page [hidden]{display:none!important}
 .col{padding:10px 12px 40px;border-top:1px solid var(--border,#d8dde3);display:flex;flex-direction:column;gap:8px}
 @media (min-width:780px){.col{border-top:0;border-left:1px solid var(--border,#d8dde3);min-height:calc(100vh - 90px)}}
 .card{border:1px solid var(--border,#d8dde3);border-radius:8px;padding:8px 10px;font-size:13px;background:var(--background,#fff)}

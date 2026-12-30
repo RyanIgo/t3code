@@ -208,6 +208,52 @@ export function docPageScript() {
     }
     return last;
   }
+  function insertAt(root, offset, el) {
+    var nodes = textNodes(root);
+    var at = 0;
+    for (var i = 0; i < nodes.length; i++) {
+      var n = nodes[i];
+      if (offset <= at + n.data.length) {
+        var rest = offset - at < n.data.length ? n.splitText(offset - at) : null;
+        if (rest) rest.parentNode.insertBefore(el, rest);
+        else n.after(el);
+        return;
+      }
+      at += n.data.length;
+    }
+  }
+  /* Only the words a suggestion changes: what it shares with the old words at each end is kept. */
+  function changed(quote, replacement) {
+    var p = 0;
+    while (p < quote.length && p < replacement.length && quote[p] === replacement[p]) p++;
+    while (
+      p > 0 &&
+      /\w/.test(quote[p - 1]) &&
+      (/\w/.test(quote[p] || "") || /\w/.test(replacement[p] || ""))
+    )
+      p--;
+    var e = 0;
+    while (
+      e < quote.length - p &&
+      e < replacement.length - p &&
+      quote[quote.length - 1 - e] === replacement[replacement.length - 1 - e]
+    )
+      e++;
+    while (
+      e > 0 &&
+      /\w/.test(quote[quote.length - e]) &&
+      (/\w/.test(quote[quote.length - 1 - e] || "") ||
+        /\w/.test(replacement[replacement.length - 1 - e] || ""))
+    )
+      e--;
+    return {
+      from: p,
+      to: quote.length - e,
+      put: replacement.slice(p, replacement.length - e),
+      before: quote.slice(0, p),
+      after: quote.slice(quote.length - e),
+    };
+  }
   function offsetIn(root, node, offset) {
     var nodes = textNodes(root);
     var at = 0;
@@ -265,20 +311,24 @@ export function docPageScript() {
       var at = locate(text, s.quote, s.anchor_start);
       found[s.suggestion_id] = at;
       if (at === -1) return;
-      var lastDel = s.quote
-        ? wrapRange(el, at, at + s.quote.length, function () {
-            var d = document.createElement("del");
-            d.className = "sg";
-            d.dataset.s = s.suggestion_id;
-            return d;
-          })
-        : null;
+      var part = changed(s.quote, s.replacement);
+      var lastDel =
+        part.to > part.from
+          ? wrapRange(el, at + part.from, at + part.to, function () {
+              var d = document.createElement("del");
+              d.className = "sg";
+              d.dataset.s = s.suggestion_id;
+              return d;
+            })
+          : null;
+      if (!part.put) return;
       var ins = document.createElement("ins");
       ins.className = "sg";
       ins.dataset.s = s.suggestion_id;
       ins.contentEditable = "false";
-      ins.textContent = s.replacement;
+      ins.textContent = part.put;
       if (lastDel) lastDel.after(ins);
+      else insertAt(el, at + part.from, ins);
     });
     tabComments(key).forEach(function (c) {
       if (c.resolved_at && !showResolved) return;
@@ -536,6 +586,21 @@ export function docPageScript() {
         "</div>";
     return h + "</div>";
   }
+  function changedQuote(s) {
+    var part = changed(s.quote, s.replacement);
+    var before = part.before.length > 40 ? "…" + part.before.slice(-40) : part.before;
+    var after = part.after.length > 40 ? part.after.slice(0, 40) + "…" : part.after;
+    return (
+      '<div class="quote">' +
+      esc(before) +
+      (part.to > part.from
+        ? "<del>" + esc(clip(s.quote.slice(part.from, part.to), 100)) + "</del>"
+        : "") +
+      (part.put ? "<ins>" + esc(clip(part.put, 120)) + "</ins>" : "") +
+      esc(after) +
+      "</div>"
+    );
+  }
   function suggestionCard(s, at) {
     var h =
       '<div class="card sug" data-sug="' +
@@ -556,13 +621,7 @@ export function docPageScript() {
         '<div class="quote lost">The words it changes were edited since: "' +
         esc(clip(s.quote, 100)) +
         '"</div>';
-    else
-      h +=
-        '<div class="quote"><del>' +
-        esc(clip(s.quote, 100)) +
-        "</del> <ins>" +
-        esc(clip(s.replacement, 100)) +
-        "</ins></div>";
+    else h += changedQuote(s);
     h += replyBox(s.suggestion_id, "Comment");
     if (replying !== s.suggestion_id)
       h +=
