@@ -188,8 +188,12 @@ beforeAll(async () => {
     headers: as(OLD),
     body: { repo: "o/TestApp", machine: "envy", chat: { threadId: OLD } },
   });
+  // Rigo adds them: a Front-end agent's create is only a proposal awaiting his Allow.
   for (const title of ["First", "Second"])
-    await call(`/fleet/workitems/${OLD}`, { headers: as(OLD), body: { op: "create", title } });
+    await call(`/fleet/workitems/${OLD}`, {
+      headers: { ...PAGE, cookie },
+      body: { op: "create", title },
+    });
   await desk(OLD, "items", "note", "1", "Started");
 });
 

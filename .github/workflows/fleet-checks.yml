@@ -4,7 +4,9 @@
 name: Fleet checks
 
 on:
-  # Run by hand (gh workflow run "Fleet checks" --ref fleet/dev) when pushes stop starting it.
+  # Run by hand: gh workflow run "Fleet checks" --ref fleet/dev. If GitHub answers "Actions has
+  # been disabled for this repository" while Settings → Actions shows it allowed, the block is
+  # GitHub's own (Actions tab banner / support), not this file.
   workflow_dispatch:
   pull_request:
     branches:
@@ -15,6 +17,8 @@ on:
       - fleet/main
       - fleet/dev
       - feat/fleet-board
+      # The release branches `items release cut` makes (#69), checked before they deploy.
+      - "release/b*"
 
 permissions:
   contents: read
