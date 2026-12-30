@@ -70,6 +70,11 @@
       "stage": "dev",
       "what": "Living docs (charters' tabs and their versions) are read and saved in the hub's database; the doc files move in once, keeping ids, versions and links",
       "item": "#235 M9 Living docs in Postgres: charter docs and their versions move into the database so you can give feedback by text and other channels"
+    },
+    "cb1825a18440-ok": {
+      "stage": "dev",
+      "what": "Sidebar agent cards say 'N with the agent' for items no helper is on, and keep 'building' for items a working helper is building",
+      "item": "#250 Sidebar agent card says building when nothing is"
     }
   }
 }

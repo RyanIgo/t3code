@@ -342,10 +342,46 @@ export function repoAgentCards(
   return cards;
 }
 
-/** The card's stage line: "3 building · 1 to test · 2 to release"; null with nothing open. */
-export function stagesLine(stages: PanelStages): string | null {
+/** The Work Items a working helper is on now (the crew's own reports). */
+const helperItems = (crew: ReadonlyArray<CrewMember>): ReadonlySet<number> =>
+  new Set(
+    crew.flatMap((member) =>
+      member.state === "working" && member.item !== undefined ? [member.item] : [],
+    ),
+  );
+
+/**
+ * The agent's items split by whether a helper is building them now; the rest only sit with the
+ * agent (Rigo, 30 Dec: an idle agent's card read "3 building").
+ */
+export function agentWork(card: Pick<PanelCard, "crew" | "stages" | "inWork">): {
+  readonly building: number;
+  readonly withAgent: number;
+  readonly buildingTitles: ReadonlyArray<ItemTitle>;
+  readonly withAgentTitles: ReadonlyArray<ItemTitle>;
+} {
+  const active = helperItems(card.crew);
+  const building = Math.min(card.stages.building, active.size);
+  return {
+    building,
+    withAgent: card.stages.building - building,
+    buildingTitles: card.inWork.filter((entry) => active.has(entry.number)),
+    withAgentTitles: card.inWork.filter((entry) => !active.has(entry.number)),
+  };
+}
+
+/**
+ * The card's stage line: "3 building · 1 to test · 2 to release"; null with nothing open.
+ * With `work`, "1 building · 2 with the agent" instead of counting every agent item as building.
+ */
+export function stagesLine(
+  stages: PanelStages,
+  work?: Pick<ReturnType<typeof agentWork>, "building" | "withAgent">,
+): string | null {
+  const building = work?.building ?? stages.building;
   const parts = [
-    stages.building > 0 ? `${stages.building} building` : null,
+    building > 0 ? `${building} building` : null,
+    work && work.withAgent > 0 ? `${work.withAgent} with the agent` : null,
     stages.test > 0 ? `${stages.test} to test` : null,
     stages.release > 0 ? `${stages.release} to release` : null,
     stages.added > 0 ? `${stages.added} new` : null,
