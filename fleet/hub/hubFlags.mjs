@@ -21,8 +21,6 @@ export const HUB_FLAG_IDS = {
   // Refuses an ask, review or test card without its context lines. Its own flag, like cardRules:
   // on only once every machine has the desk.mjs that sends them.
   askContextRules: "77167126df2c_rules",
-  // Refuses an ask whose setup steps outside the hub carry no link.
-  stepLinks: "13f69c74b845-ok",
   // Rigo's answer of Pass, Done or Close on the hub closes the items it names, like a card pass.
 };
 

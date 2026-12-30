@@ -1644,8 +1644,7 @@ function changeItemsOnce(current, body, context) {
       if (unplain) return { error: unplain };
     }
     const steps = stepsOf(body);
-    const unlinked =
-      isAgent(by) && hubFlags.stepLinks === true ? unlinkedStepGap(steps.steps) : null;
+    const unlinked = isAgent(by) ? unlinkedStepGap(steps.steps) : null;
     if (unlinked) return { error: unlinked };
     if (steps.steps && body.agentCant) steps.agentCant = clip(String(body.agentCant).trim(), 200);
     return reask(state, body, { at, by, steps });
@@ -1654,7 +1653,7 @@ function changeItemsOnce(current, body, context) {
   // What Rigo does, step by step, on a new ask or a rewritten one.
   const checklist = isAgent(by) ? stepsOf(body) : {};
   if (checklist.error) return { error: checklist.error };
-  const unlinked = hubFlags.stepLinks === true ? unlinkedStepGap(checklist.steps) : null;
+  const unlinked = unlinkedStepGap(checklist.steps);
   if (unlinked) return { error: unlinked };
   // Asks in plain language; commands only in a checklist that says why an agent can't.
   if (isAgent(by) && isAskWrite(body)) {

@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { stepList } from "../skills/dev-desk/flagArgs.mjs";
 import { setDeployNext, setRollingSince } from "./deployPick.mjs";
 import { findEntry } from "./entryHistory.mjs";
-import { hubFlags } from "./hubFlags.mjs";
 import { needsList, twinSettles } from "./needs.mjs";
 import { needsView } from "./phoneNow.mjs";
 import { tagMaybeSettled } from "./staleAsks.mjs";
@@ -73,19 +72,24 @@ afterEach(() => {
 describe("steps on an ask", () => {
   const steps = [
     { text: "Open the sheet", url: "https://t3-hub.example/a/1a2b3c" },
-    { text: "Press Pass" },
+    { text: "Press Pass on the hub" },
   ];
 
   it("reads the desk's --steps", () => {
-    expect(stepList("Open the sheet https://t3-hub.example/a/1a2b3c | Press Pass |")).toEqual(
-      steps,
-    );
+    expect(
+      stepList("Open the sheet https://t3-hub.example/a/1a2b3c | Press Pass on the hub |"),
+    ).toEqual(steps);
   });
 
   it("goes on a question, a block and Agent asks, through the list and the phone", () => {
     let state = ok(start(), question({ steps }));
     state = ok(state, approval({ steps }));
-    state = ok(state, { op: "ask-general", text: "Push to main tonight?", ...ask, steps });
+    state = ok(state, {
+      op: "ask-general",
+      text: "Push to main tonight?",
+      ...ask,
+      steps,
+    });
     const { needs: listed, asks } = view({ [DEV]: state });
     expect(listed.map((need) => need.steps)).toEqual([steps, steps, steps]);
     expect(asks.map((entry) => entry.steps)).toEqual([steps, steps]);
@@ -108,10 +112,12 @@ describe("every step outside the hub carries its link (#248)", () => {
       id: `x${count}`,
       actor: DEV,
       owner: DEV,
-      hubFlags: { stepLinks: true },
     });
   const reset = [
-    { text: "Open the database's users page", url: "https://cloud.digitalocean.com/databases" },
+    {
+      text: "Open the database's users page",
+      url: "https://cloud.digitalocean.com/databases",
+    },
     { text: "Reset the doadmin password" },
     { text: "Paste it into Doppler", url: "https://dashboard.doppler.com/" },
   ];
@@ -121,7 +127,12 @@ describe("every step outside the hub carries its link (#248)", () => {
     for (const body of [
       question({ steps: reset }),
       approval({ steps: reset }),
-      { op: "ask-general", text: "Reset the database password?", ...ask, steps: reset },
+      {
+        op: "ask-general",
+        text: "Reset the database password?",
+        ...ask,
+        steps: reset,
+      },
     ]) {
       const { error } = linked(state, body);
       expect(error).toMatch(/^Step 2 \("Reset the doadmin password"\) has no link/);
@@ -146,15 +157,6 @@ describe("every step outside the hub carries its link (#248)", () => {
   it("lets a step on the hub itself go without a link", () => {
     const steps = [reset[0], { text: "Press Approve on the hub" }, reset[2]];
     expect(linked(start(), question({ steps })).error).toBeUndefined();
-  });
-
-  it("changes nothing with the flag off", () => {
-    expect(write(start(), question({ steps: reset })).error).toBeUndefined();
-  });
-
-  it("is on in the preview and dark on live until released", () => {
-    expect(hubFlags({ environment: "preview" }).stepLinks).toBe(true);
-    expect(hubFlags({ flags: { flags: {} } }).stepLinks).toBe(false);
   });
 });
 
@@ -239,7 +241,11 @@ describe("Already answered", () => {
 
   it("puts away the same question another chat asked", () => {
     const OTHER = "dev-thread-0192";
-    const same = (id) => ({ ...ok(start(), question()), record: `app|${id}`, app: "app" });
+    const same = (id) => ({
+      ...ok(start(), question()),
+      record: `app|${id}`,
+      app: "app",
+    });
     const listed = needsList(
       { [DEV]: same("developer"), [OTHER]: same("maintenance") },
       new Map(),
@@ -250,7 +256,9 @@ describe("Already answered", () => {
     ).needs;
     expect(listed).toHaveLength(1);
     const [first] = listed;
-    const twins = twinSettles(listed, first.threadId, { entry: first.settleKey });
+    const twins = twinSettles(listed, first.threadId, {
+      entry: first.settleKey,
+    });
     expect(twins).toEqual([
       {
         threadId: first.alsoFrom[0].threadId,
