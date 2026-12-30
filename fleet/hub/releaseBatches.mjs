@@ -386,14 +386,16 @@ export const passedWaiting = (state, { leftOut = false, earlier = false } = {}) 
 };
 
 /** A live item passed again after it went live: follow-up work that needs its own release. */
-const passedSinceLive = (item) => passedAt(item) > (item.deployedAt ?? item.live?.at ?? "");
+/** The auditor confirming the check it shipped on is not a new pass. */
+const passedSinceLive = (item) =>
+  passedAt(item, { audit: false }) > (item.deployedAt ?? item.live?.at ?? "");
 
 /** When the item passed: its latest result, agent check or auditor's confirmation. */
-export function passedAt(item) {
+export function passedAt(item, { audit = true } = {}) {
   const result = (item?.comments ?? []).findLast((comment) => comment.kind === "result");
   const check = agentPassed(item) ? item.check.at : null;
   return (
-    [result?.at, check, item?.check?.audit?.at, item?.answerPass?.at]
+    [result?.at, check, audit ? item?.check?.audit?.at : null, item?.answerPass?.at]
       .filter(Boolean)
       .toSorted()
       .at(-1) ?? ""

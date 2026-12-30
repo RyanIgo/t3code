@@ -154,6 +154,15 @@ describe("a live item passed again", () => {
     };
     expect(nextRelease(start({ items: [again] })).items).toEqual([4]);
   });
+
+  it("stays out when the auditor confirms its check after it went live (#245, release 109)", () => {
+    const live = passed(4, { deployedAt: at(2) });
+    const audited = {
+      ...live,
+      check: { ...live.check, audit: { at: at(5), outcome: "confirmed" } },
+    };
+    expect(nextRelease(start({ items: [audited] })).items).toEqual([]);
+  });
 });
 
 describe("what passed before the flow was on", () => {
