@@ -40,6 +40,20 @@ export function stepsOf(body) {
   return steps.length ? { steps } : {};
 }
 
+// A step done on the hub itself (Approve, Pass, an answer here) needs no link: Rigo is already there.
+const ON_THE_HUB = /\b(?:on|in) the hub\b|\bhub's\b|\bthis (?:card|entry|question)\b/i;
+
+/**
+ * With the flag on: why a checklist's step lacks its link, or null. Every step Rigo does
+ * outside the hub opens the page he does it on; a step on the hub itself is exempt.
+ */
+export function unlinkedStepGap(steps) {
+  const index = (steps ?? []).findIndex((step) => !step.url && !ON_THE_HUB.test(step.text));
+  if (index < 0) return null;
+  const { text } = steps[index];
+  return `Step ${index + 1} ("${text.slice(0, 80)}") has no link. Put the page where Rigo does it after its words: --steps "${text.slice(0, 40)} https://…". If he does it on the hub itself, say "on the hub" in the step.`;
+}
+
 /**
  * The key `ask-settled` closes an entry by, or null when it can't be put away: a held deploy needs
  * his Approve or Decline, and failed deploys, stalls and the hub's own entries clear themselves.
