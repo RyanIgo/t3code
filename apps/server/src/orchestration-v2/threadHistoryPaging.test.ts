@@ -965,6 +965,46 @@ describe("threadHistoryPaging", () => {
     },
   );
 
+  it("keeps a pending link request after later turns push its card out of the window", () => {
+    const rows = Array.from({ length: 200 }, (_, index) => makeRow(index + 1));
+    const linkRequest = (
+      id: string,
+      linkStatus: "pending" | "linked",
+    ): OrchestrationV2TurnItem => ({
+      id: TurnItemId.make(id),
+      type: "link_request",
+      threadId: THREAD,
+      runId: null,
+      nodeId: NODE,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 0,
+      status: linkStatus === "pending" ? "waiting" : "completed",
+      title: "Link an environment",
+      reason: "So this chat can message the other machine's chat.",
+      hint: "admins-Mac-mini",
+      linkStatus,
+      startedAt: NOW,
+      completedAt: null,
+      updatedAt: NOW,
+    });
+    const pending = linkRequest("pending-link-request", "pending");
+    const answered = linkRequest("answered-link-request", "linked");
+    const projection = {
+      ...makeProjection(rows),
+      turnItems: [answered, pending, ...rows.map((row) => row.item)],
+    };
+    const policy = { ...THREAD_HISTORY_PAGE_POLICY, maxTurnItems: 20 };
+
+    const bounded = buildBoundedThreadProjection({ projection, snapshotSequence: 9, policy });
+
+    expect(bounded.hasMoreHistory).toBe(true);
+    expect(bounded.projection.turnItems).toContain(pending);
+    expect(bounded.projection.turnItems).not.toContain(answered);
+  });
+
   it("preserves oversized actionable state", () => {
     const projection = makeProjection([makeRow(0)]);
     const actionable = {

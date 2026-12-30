@@ -3736,6 +3736,22 @@ it.effect("SQL snapshot windows keep cards for requests still pending", () =>
             requestId: request("question:resolved", nodeId, "user_input").id,
             questions: [question],
           },
+          {
+            ...itemBase(runId, nodeId, "link:pending"),
+            status: "waiting",
+            completedAt: null,
+            type: "link_request",
+            reason: "Reach the other machine's chat.",
+            hint: "admins-Mac-mini",
+            linkStatus: "pending",
+          },
+          {
+            ...itemBase(runId, nodeId, "link:declined"),
+            status: "cancelled",
+            type: "link_request",
+            reason: "Reach the other machine's chat.",
+            linkStatus: "declined",
+          },
         );
         for (const [id, kind, status] of [
           ["question:pending", "user_input", "pending"],
@@ -3774,6 +3790,7 @@ it.effect("SQL snapshot windows keep cards for requests still pending", () =>
     const pendingCardIds = [
       TurnItemId.make("item:pending-request-window:question:pending"),
       TurnItemId.make("item:pending-request-window:approval:pending"),
+      TurnItemId.make("item:pending-request-window:link:pending"),
     ];
     const { statements, tracer } = traceSqlStatements();
     const snapshot = yield* store
@@ -3808,6 +3825,10 @@ it.effect("SQL snapshot windows keep cards for requests still pending", () =>
     assert.notInclude(
       bounded.projection.turnItems.map((item) => item.id),
       TurnItemId.make("item:pending-request-window:question:resolved"),
+    );
+    assert.notInclude(
+      bounded.projection.turnItems.map((item) => item.id),
+      TurnItemId.make("item:pending-request-window:link:declined"),
     );
     for (const projection of [snapshot.projection, bounded.projection]) {
       const visibleIds = projection.visibleTurnItems.map((row) => row.sourceItemId);

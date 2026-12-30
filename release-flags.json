@@ -75,6 +75,11 @@
       "stage": "dev",
       "what": "Sidebar agent cards say 'N with the agent' for items no helper is on, and keep 'building' for items a working helper is building",
       "item": "#250 Sidebar agent card says building when nothing is"
+    },
+    "d7df04916a62-ok": {
+      "stage": "dev",
+      "what": "A link request an agent is waiting on shows above the message box with Review and Decline, so it can be answered after later turns push its card out of view",
+      "item": "#251 Link-another-machine card never shows when you view the chat from another machine"
     }
   }
 }
