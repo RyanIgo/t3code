@@ -27,7 +27,7 @@ import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { CheckIcon, LinkIcon, MinusIcon, XIcon } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 
 import { useEnvironmentScope, usePreparedConnection } from "../../state/session";
 import { mintPairingCodeOn } from "../../state/peerPairingCode";
@@ -93,35 +93,8 @@ function PendingLinkRequest(props: {
   const { item } = props;
   const gt = useGT();
   const messages = useMessages();
-  const [open, setOpen] = useState(false);
-  const [declining, setDeclining] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const answer = useAtomCommand(peerLinkEnvironment.answerRequest, {
-    label: "decline link request",
-    reportFailure: false,
-    reportDefect: false,
-  });
-  const canAnswer = useAtomValue(
-    peerLinkEnvironment.answerRequest.permissionAtom(props.environmentId),
-  );
   const target = linkRequestTargetName(item, messages);
-
-  const decline = async () => {
-    const input = linkRequestAnswerInput(item, { type: "decline" });
-    if (input === null) return;
-    setDeclining(true);
-    setError(null);
-    const result = await answer({ environmentId: props.environmentId, input }).finally(() =>
-      setDeclining(false),
-    );
-    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      pipe(
-        squashAtomCommandFailure(result),
-        (failure) => linkRequestFailureMessage(failure, messages),
-        setError,
-      );
-    }
-  };
 
   return (
     <div
@@ -141,26 +114,76 @@ function PendingLinkRequest(props: {
           {error}
         </p>
       ) : null}
-      {canAnswer ? (
-        <div className="flex min-w-0 items-center justify-end gap-2">
-          <Button
-            type="button"
-            size="xs"
-            variant="ghost-muted"
-            disabled={declining}
-            onClick={() => void decline()}
-          >
-            <T>Decline</T>
-          </Button>
-          <Button type="button" size="xs" disabled={declining} onClick={() => setOpen(true)}>
-            {picksMachine(item) ? gt("Choose machine…") : gt("Review link…")}
-          </Button>
-        </div>
-      ) : (
-        <p className="text-xs text-muted-foreground">
-          <T>Only a session that manages access here can answer this.</T>
-        </p>
-      )}
+      <LinkRequestActions
+        environmentId={props.environmentId}
+        item={item}
+        onDeclineError={setError}
+        className="flex min-w-0 items-center justify-end gap-2"
+        whenUnanswerable={
+          <p className="text-xs text-muted-foreground">
+            <T>Only a session that manages access here can answer this.</T>
+          </p>
+        }
+      />
+    </div>
+  );
+}
+
+/** Decline and review buttons for a pending link request, with the dialog that answers it. */
+export function LinkRequestActions(props: {
+  readonly environmentId: EnvironmentId;
+  readonly item: LinkRequestItem;
+  /** A failed decline's message, or null when a new decline starts. */
+  readonly onDeclineError: (message: string | null) => void;
+  readonly className?: string;
+  readonly whenUnanswerable?: ReactNode;
+}) {
+  const { item, onDeclineError } = props;
+  const gt = useGT();
+  const messages = useMessages();
+  const [open, setOpen] = useState(false);
+  const [declining, setDeclining] = useState(false);
+  const answer = useAtomCommand(peerLinkEnvironment.answerRequest, {
+    label: "decline link request",
+    reportFailure: false,
+    reportDefect: false,
+  });
+  const canAnswer = useAtomValue(
+    peerLinkEnvironment.answerRequest.permissionAtom(props.environmentId),
+  );
+
+  const decline = async () => {
+    const input = linkRequestAnswerInput(item, { type: "decline" });
+    if (input === null) return;
+    setDeclining(true);
+    onDeclineError(null);
+    const result = await answer({ environmentId: props.environmentId, input }).finally(() =>
+      setDeclining(false),
+    );
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      pipe(
+        squashAtomCommandFailure(result),
+        (failure) => linkRequestFailureMessage(failure, messages),
+        onDeclineError,
+      );
+    }
+  };
+
+  if (!canAnswer) return props.whenUnanswerable ?? null;
+  return (
+    <div className={props.className}>
+      <Button
+        type="button"
+        size="xs"
+        variant="ghost-muted"
+        disabled={declining}
+        onClick={() => void decline()}
+      >
+        <T>Decline</T>
+      </Button>
+      <Button type="button" size="xs" disabled={declining} onClick={() => setOpen(true)}>
+        {picksMachine(item) ? gt("Choose machine…") : gt("Review link…")}
+      </Button>
       <LinkRequestDialog
         environmentId={props.environmentId}
         item={item}

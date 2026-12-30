@@ -18,6 +18,7 @@ import {
   linkRequestTarget,
   linkRequestTargetName,
   rankMachinesByHint,
+  waitingLinkRequest,
 } from "./linkRequest.ts";
 
 const item = {
@@ -49,6 +50,39 @@ describe("linkRequestDisplay", () => {
     expect(
       linkRequestDisplay({ ...asked, linkStatus: "pending" }, "inherited", accessLabel),
     ).toMatchObject({ kind: "pending-elsewhere" });
+  });
+});
+
+describe("waitingLinkRequest", () => {
+  const request = (id: string, ordinal: number, linkStatus: "pending" | "linked" | "declined") => ({
+    ...item,
+    id: TurnItemId.make(id),
+    type: "link_request" as const,
+    ordinal,
+    linkStatus,
+  });
+  const message = (ordinal: number) => ({ type: "assistant_message", ordinal });
+
+  it("finds the newest pending request, wherever the server kept it in the list", () => {
+    const pending = request("turn-item:link-request:waiting", 421_000_008, "pending");
+    expect(
+      waitingLinkRequest([
+        message(428_000_001),
+        message(428_000_002),
+        request("turn-item:link-request:older", 300_000_001, "pending"),
+        pending,
+      ]),
+    ).toBe(pending);
+  });
+
+  it("is null once every request is answered", () => {
+    expect(
+      waitingLinkRequest([
+        request("turn-item:link-request:no", 1, "declined"),
+        request("turn-item:link-request:yes", 2, "linked"),
+        message(3),
+      ]),
+    ).toBeNull();
   });
 });
 

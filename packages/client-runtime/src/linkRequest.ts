@@ -275,6 +275,23 @@ export function linkRequestTarget(
   };
 }
 
+/**
+ * The newest link request this thread still waits on the user for, from its own turn items
+ * (the server keeps a pending one there after later turns push its card out of the loaded
+ * history). The composer names it, since the card stays where the agent asked.
+ */
+export function waitingLinkRequest(
+  turnItems: ReadonlyArray<{ readonly type: string; readonly ordinal: number }>,
+): LinkRequestItem | null {
+  let waiting: LinkRequestItem | null = null;
+  for (const candidate of turnItems) {
+    const item = candidate as LinkRequestItem;
+    if (item.type !== "link_request" || item.linkStatus !== "pending") continue;
+    if (waiting === null || item.ordinal > waiting.ordinal) waiting = item;
+  }
+  return waiting;
+}
+
 /** What a link request card shows: the actions while pending, otherwise a one-line outcome. */
 export type LinkRequestDisplay =
   | { readonly kind: "pending" }

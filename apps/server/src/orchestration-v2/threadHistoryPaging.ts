@@ -595,14 +595,15 @@ function pendingRequestIdsOf(
   );
 }
 
-// Clients build the answer panel of an open question or approval from its row,
-// and a run that kept working pushes that row out of the newest turns.
+// Clients build the answer panel of an open question, approval or link request
+// from its row, and later turns push that row out of the newest turns.
 function isRetainedDependency(
   item: OrchestrationV2TurnItem,
   pendingRequestIds: ReadonlySet<string>,
 ): boolean {
   return (
     item.type === "run_interrupt_request" ||
+    (item.type === "link_request" && item.linkStatus === "pending") ||
     ((item.type === "user_input_request" || item.type === "approval_request") &&
       pendingRequestIds.has(String(item.requestId)))
   );

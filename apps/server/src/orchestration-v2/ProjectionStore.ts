@@ -8646,7 +8646,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             });
             if (projection.thread.deletedAt !== null)
               return yield* new ProjectionStoreThreadNotFoundError({ threadId });
-            // Pending requests outlive their turn's window; clients read their prompt from the card.
+            // Pending requests and link cards outlive their turn's window; clients read their prompt from the card.
             const retainedIds = new Set(projection.turnItems.map((item) => item.id));
             const pendingCards = (yield* decodeRows(
               decodeTurnItemPayload,
@@ -8662,7 +8662,20 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 WHERE request.thread_id = ${threadId} AND request.status = 'pending'
                   AND item.thread_id = ${threadId}
               `,
-            )).filter((item) => !retainedIds.has(item.id));
+            ))
+              .concat(
+                yield* decodeRows(
+                  decodeTurnItemPayload,
+                  threadId,
+                )(
+                  yield* sql<PayloadRow>`
+                    SELECT payload_json
+                    FROM orchestration_v2_projection_turn_items
+                    WHERE thread_id = ${threadId} AND type = 'link_request' AND status = 'waiting'
+                  `,
+                ),
+              )
+              .filter((item) => !retainedIds.has(item.id));
             const windowProjection =
               pendingCards.length === 0
                 ? projection
