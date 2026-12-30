@@ -62,7 +62,7 @@
       "item": "#232 M6 Maintenance daily review: security and health checks at 5:00 am and 5:00 pm that fix what they can and list the rest"
     },
     "a1003b6f6a71-ok": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "An item names the flag its work is behind now (items flag <#n> name <flag>): a follow-up whose first flag shipped gets a new one in its brief, and the release cut refuses while a batch item names a flag release-flags.json lacks",
       "item": "#245 Release cut misses an item's second switch"
     }
