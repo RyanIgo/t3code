@@ -14,6 +14,7 @@
   "files": [
     "migrate.mjs",
     "hubSchema.mjs",
+    "docStore.mjs",
     "hubRows.mjs",
     "pgStore.mjs",
     "storeCheck.mjs",

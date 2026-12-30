@@ -23,6 +23,8 @@ export const HUB_FLAG_IDS = {
   askContextRules: "77167126df2c_rules",
   // desk workdoc publishes a Front-end or Maintenance agent's working doc.
   workDocs: "e106fbc389f2-ok",
+  // Living docs read and saved in Postgres (docStore.mjs), files moved in once; off = files.
+  livingDocsPg: "ba95651c63a3-ok",
   // Rigo's answer of Pass, Done or Close on the hub closes the items it names, like a card pass.
 };
 

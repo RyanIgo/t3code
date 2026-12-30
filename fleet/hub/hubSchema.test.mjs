@@ -4,7 +4,13 @@ import * as NodePath from "node:path";
 import { expect, it } from "vite-plus/test";
 
 import { TABLES as CODEC_TABLES } from "./hubRows.mjs";
-import { HISTORY_TABLES, MIGRATIONS_TABLE, REV_SEQUENCE, TABLES } from "./hubSchema.mjs";
+import {
+  DOC_TABLES,
+  HISTORY_TABLES,
+  MIGRATIONS_TABLE,
+  REV_SEQUENCE,
+  TABLES,
+} from "./hubSchema.mjs";
 
 const sql = NodeFS.readFileSync(
   NodePath.join(import.meta.dirname, "migrations", "001_core.sql"),
@@ -13,6 +19,11 @@ const sql = NodeFS.readFileSync(
 const code = sql.replace(/--.*$/gm, "");
 const historySql = NodeFS.readFileSync(
   NodePath.join(import.meta.dirname, "migrations", "002_history.sql"),
+  "utf8",
+).replace(/--.*$/gm, "");
+
+const docsSql = NodeFS.readFileSync(
+  NodePath.join(import.meta.dirname, "migrations", "003_living_docs.sql"),
   "utf8",
 ).replace(/--.*$/gm, "");
 
@@ -42,6 +53,18 @@ it("002_history.sql adds exactly the history tables, re-runnable, and touches no
   expect(tablesIn(historySql)).toEqual(expected);
   expect(historySql).not.toMatch(/\b(DROP|ALTER|TRUNCATE|DELETE|UPDATE|INSERT)\b/i);
   for (const statement of historySql.matchAll(/CREATE (?:TABLE|INDEX) (\S+ \S+ \S+)/g))
+    expect(statement[1]).toMatch(/^IF NOT EXISTS/);
+});
+
+it("003_living_docs.sql adds exactly the doc tables, re-runnable, and touches nothing else", () => {
+  const expected = new Map(
+    Object.values(DOC_TABLES).map((table) => [table.name, [...table.columns]]),
+  );
+  expect(tablesIn(docsSql)).toEqual(expected);
+  expect(docsSql.replace(/'[^']*'/g, "''")).not.toMatch(
+    /\b(DROP|ALTER|TRUNCATE|DELETE|UPDATE|INSERT)\b/i,
+  );
+  for (const statement of docsSql.matchAll(/CREATE (?:TABLE|INDEX) (\S+ \S+ \S+)/g))
     expect(statement[1]).toMatch(/^IF NOT EXISTS/);
 });
 

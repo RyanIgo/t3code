@@ -423,6 +423,8 @@ const listeners = new Set();
 // Artifact summaries kept in memory after the first read, updated on every write, so a chat's
 // Artifacts pop-up doesn't read every page's HTML.
 let artifactIndex = null;
+// Living docs in Postgres (docStore.mjs) with the flag on and a database there; null = files.
+let docs = null;
 /** What the index keeps beyond id, title and kind; a living doc adds its tabs (no contents). */
 const artifactSummaryExtras = (artifact) => ({
   thread: artifact.thread,
@@ -451,6 +453,11 @@ async function artifactSummaries() {
       kind: artifact.kind,
       ...artifactSummaryExtras(artifact),
     });
+  }
+  for (const id of docs?.ids ?? []) {
+    if (list.some((summary) => summary.id === id)) continue;
+    const doc = await docs.read(id);
+    if (doc) list.push({ id, title: doc.title, kind: doc.kind, ...artifactSummaryExtras(doc) });
   }
   artifactIndex = new Map(list.map((summary) => [summary.id, summary]));
   return list;
@@ -776,6 +783,7 @@ const isGuestPath = (pathname) =>
 const artifactFile = (id) => NodePath.join(ARTIFACT_DIR, `${id}.json`);
 
 async function readArtifact(id) {
+  if (docs?.has(id)) return docs.read(id);
   try {
     return JSON.parse(await NodeFSP.readFile(artifactFile(id), "utf8"));
   } catch (error) {
@@ -785,11 +793,19 @@ async function readArtifact(id) {
 }
 
 async function writeArtifact(artifact) {
-  await NodeFSP.mkdir(ARTIFACT_DIR, { recursive: true, mode: 0o700 });
-  const file = artifactFile(artifact.id);
-  const tmp = `${file}.${process.pid}.tmp`;
-  await NodeFSP.writeFile(tmp, JSON.stringify(artifact), { mode: 0o600 });
-  await NodeFSP.rename(tmp, file);
+  if (docs && artifact.kind === "doc") await docs.saveHead(artifact);
+  else {
+    await NodeFSP.mkdir(ARTIFACT_DIR, { recursive: true, mode: 0o700 });
+    const file = artifactFile(artifact.id);
+    const tmp = `${file}.${process.pid}.tmp`;
+    await NodeFSP.writeFile(tmp, JSON.stringify(artifact), { mode: 0o600 });
+    await NodeFSP.rename(tmp, file);
+  }
+  artifactWritten(artifact);
+}
+
+/** What every saved artifact tells the index, open Boards and open doc pages. */
+function artifactWritten(artifact) {
   artifactIndex?.set(artifact.id, {
     id: artifact.id,
     title: artifact.title,
@@ -829,6 +845,7 @@ function handleDocEvents(id, req, res) {
 
 const docVersionsDir = (id) => NodePath.join(ARTIFACT_DIR, `${id}-versions`);
 async function readDocVersion(id, version) {
+  if (docs?.has(id)) return docs.readVersion(id, version);
   try {
     return JSON.parse(
       await NodeFSP.readFile(NodePath.join(docVersionsDir(id), `${version}.json`), "utf8"),
@@ -842,18 +859,23 @@ async function readDocVersion(id, version) {
 /** A doc's new version: its own file first (whole, for import as-is), then the doc itself. */
 async function writeDocVersion(doc, change) {
   const record = versionRecord(doc, change);
-  const dir = docVersionsDir(doc.id);
-  await NodeFSP.mkdir(dir, { recursive: true, mode: 0o700 });
-  const file = NodePath.join(dir, `${doc.version}.json`);
-  const tmp = `${file}.${process.pid}.tmp`;
-  await NodeFSP.writeFile(tmp, JSON.stringify(record), { mode: 0o600 });
-  await NodeFSP.rename(tmp, file);
   doc.versions = [...(doc.versions ?? []), versionSummary(record)];
   pushHistory(doc, {
     at: change.at,
     by: change.by,
     change: change.change === "tab" ? `edited ${change.tab}` : change.change,
   });
+  if (docs) {
+    await docs.saveVersion(doc, record);
+    artifactWritten(doc);
+    return;
+  }
+  const dir = docVersionsDir(doc.id);
+  await NodeFSP.mkdir(dir, { recursive: true, mode: 0o700 });
+  const file = NodePath.join(dir, `${doc.version}.json`);
+  const tmp = `${file}.${process.pid}.tmp`;
+  await NodeFSP.writeFile(tmp, JSON.stringify(record), { mode: 0o600 });
+  await NodeFSP.rename(tmp, file);
   await writeArtifact(doc);
 }
 
@@ -4731,6 +4753,37 @@ history = historyStore(
     ? await sqliteHistory(NodePath.join(DATA_ROOT, "history.sqlite"))
     : postgresHistory(() => historyPool),
 );
+// Living docs (docStore.mjs): with the flag on, in the hub's database, or on a preview in its own
+// PGlite in its data folder (never the real database). The doc files move in once and stay as they
+// were, the store the hub falls back to with the flag off.
+if (HUB_FLAGS.livingDocsPg) {
+  const docStore = await import("./docStore.mjs");
+  try {
+    const db =
+      HUB_ENVIRONMENT === "preview"
+        ? docStore.pgliteDb(
+            await docStore.openPglite({
+              dataDir: NodePath.join(DATA_ROOT, "docs-pglite"),
+              module: process.env.HUB_PGLITE || undefined,
+            }),
+          )
+        : historyPool
+          ? docStore.poolDb(historyPool)
+          : null;
+    if (!db) log("living docs stay files: no database");
+    else if (!(await docStore.docTablesThere(db)))
+      log("living docs stay files: the doc tables aren't there (migrate.mjs up)");
+    else {
+      await docStore.importDocFiles({ dir: ARTIFACT_DIR, db, log });
+      const store = docStore.pgDocStore({ db });
+      await store.load();
+      docs = store;
+      log("living docs store", { docs: store.ids.size });
+    }
+  } catch (error) {
+    log("living docs stay files: the database didn't open", { error: String(error) });
+  }
+}
 const collector = historyCollector({
   store: history,
   chats: () => notesDocument().workItems ?? {},
