@@ -4,6 +4,7 @@ import type { HomeChat, ItemsHomeView } from "../home/itemsHomeData";
 import type { Agent, AgentChat, HomeRepo, RepoTicket } from "../phoneRepos/phoneReposData";
 import {
   agentHeading,
+  agentWork,
   ALL_REPOS,
   crewLine,
   crewText,
@@ -114,6 +115,43 @@ describe("side panel agent cards", () => {
     });
     expect(stagesLine(cards[0]!.stages)).toBe("3 building · 1 to test · 2 to release");
     expect(cards[1]).toMatchObject({ state: "none", threadId: null, question: null });
+  });
+
+  it("says with the agent, not building, for items no working helper is on (#250)", () => {
+    const repo = repoOf({
+      roster: [agentOf("developer", "Developer", [chatOf({ threadId: "dev" })])],
+    });
+    const inWork = [
+      { number: 236, title: "M7 Hand over" },
+      { number: 240, title: "Docs" },
+      { number: 241, title: "Grid" },
+    ];
+    const idle = repoAgentCards(
+      repo,
+      itemsOf([homeChat({ threadId: "dev", counts: counts({ agent: 3 }), inWork })]),
+      NOW,
+    )[0]!;
+    const quiet = agentWork(idle);
+    expect(stagesLine(idle.stages, quiet)).toBe("3 with the agent");
+    expect(quiet.buildingTitles).toEqual([]);
+    expect(quiet.withAgentTitles).toEqual(inWork);
+
+    // A working helper builds its item; one that is done does not.
+    const crew = [
+      { thread: "h1", kind: "helper", item: 240, state: "working" },
+      { thread: "h2", kind: "helper", item: 241, state: "done" },
+    ];
+    const busy = repoAgentCards(
+      repo,
+      itemsOf([homeChat({ threadId: "dev", counts: counts({ agent: 3 }), inWork, crew })]),
+      NOW,
+    )[0]!;
+    const work = agentWork(busy);
+    expect(stagesLine(busy.stages, work)).toBe("1 building · 2 with the agent");
+    expect(work.buildingTitles.map((entry) => entry.number)).toEqual([240]);
+    expect(work.withAgentTitles.map((entry) => entry.number)).toEqual([236, 241]);
+    // Flag off: the line reads as before.
+    expect(stagesLine(busy.stages)).toBe("3 building");
   });
 
   it("counts only passed items not yet live as to release", () => {

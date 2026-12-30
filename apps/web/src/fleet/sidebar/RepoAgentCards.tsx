@@ -25,8 +25,10 @@ import { postHub } from "../hubPost";
 import { failToast, useOpenChat } from "../phoneNow/phoneParts";
 import { type HomeRepo, refreshHubHome } from "../phoneRepos/phoneReposData";
 import { timeAgo } from "../workItems/workItems";
+import { useReleaseFlag } from "../releaseFlags";
 import {
   agentHeading,
+  agentWork,
   ALL_REPOS,
   crewKind,
   crewLine,
@@ -290,8 +292,12 @@ function AgentCard(props: {
   const [editing, setEditing] = useState(false);
   const heading = titled ? agentHeading(titled) : card.title;
   const setter = titled ? titleSetter(titled, card.threadId) : null;
-  const stages = stagesLine(card.stages);
-  const building = titlesLine(card.inWork);
+  // "building" only for items a working helper is on; the rest are "with the agent".
+  const split = useReleaseFlag("cb1825a18440-ok");
+  const work = split ? agentWork(card) : null;
+  const stages = stagesLine(card.stages, work ?? undefined);
+  const building = titlesLine(work ? work.buildingTitles : card.inWork);
+  const withAgent = work ? titlesLine(work.withAgentTitles) : null;
   const testing = titlesLine(card.inTest);
   const when = card.lastAt ? timeAgo(card.lastAt, props.now) : null;
   const open = () => {
@@ -312,6 +318,7 @@ function AgentCard(props: {
     card.on ? `On: ${card.on}` : null,
     stages,
     building ? `Building: ${building}` : null,
+    withAgent ? `With the agent: ${withAgent}` : null,
     testing ? `To test: ${testing}` : null,
     card.running ? "A run is going on its machine" : null,
     card.threadId ? null : "Opens the repo page",
@@ -400,6 +407,11 @@ function AgentCard(props: {
             {building ? (
               <span className="truncate ps-3.5 text-xs text-muted-foreground">
                 Building: {building}
+              </span>
+            ) : null}
+            {withAgent ? (
+              <span className="truncate ps-3.5 text-xs text-muted-foreground">
+                With the agent: {withAgent}
               </span>
             ) : null}
             {testing ? (
