@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { stepList } from "../skills/dev-desk/flagArgs.mjs";
 import { setDeployNext, setRollingSince } from "./deployPick.mjs";
 import { findEntry } from "./entryHistory.mjs";
+import { hubFlags } from "./hubFlags.mjs";
 import { needsList, twinSettles } from "./needs.mjs";
 import { needsView } from "./phoneNow.mjs";
 import { tagMaybeSettled } from "./staleAsks.mjs";
@@ -96,6 +97,64 @@ describe("steps on an ask", () => {
     expect(write(state, question({ steps: bad })).error).toMatch(/http/);
     const many = Array.from({ length: 11 }, (_, n) => ({ text: `Step ${n}` }));
     expect(write(state, question({ steps: many })).error).toMatch(/At most 10/);
+  });
+});
+
+describe("every step outside the hub carries its link (#248)", () => {
+  const linked = (state, body, by = "agent") =>
+    changeItems(state, body, {
+      at: t((count += 1)),
+      by,
+      id: `x${count}`,
+      actor: DEV,
+      owner: DEV,
+      hubFlags: { stepLinks: true },
+    });
+  const reset = [
+    { text: "Open the database's users page", url: "https://cloud.digitalocean.com/databases" },
+    { text: "Reset the doadmin password" },
+    { text: "Paste it into Doppler", url: "https://dashboard.doppler.com/" },
+  ];
+
+  it("refuses a step with no link, naming the step and what to add", () => {
+    const state = start();
+    for (const body of [
+      question({ steps: reset }),
+      approval({ steps: reset }),
+      { op: "ask-general", text: "Reset the database password?", ...ask, steps: reset },
+    ]) {
+      const { error } = linked(state, body);
+      expect(error).toMatch(/^Step 2 \("Reset the doadmin password"\) has no link/);
+      expect(error).toMatch(/https:\/\//);
+    }
+  });
+
+  it("refuses it on a rewritten question too", () => {
+    const state = ok(start(), question());
+    const [need] = needs(state);
+    const { error } = linked(state, {
+      op: "reask",
+      item: "#1",
+      entry: need.settleKey,
+      text: "Which color for the save button on checkout?",
+      ...ask,
+      steps: reset,
+    });
+    expect(error).toMatch(/^Step 2 /);
+  });
+
+  it("lets a step on the hub itself go without a link", () => {
+    const steps = [reset[0], { text: "Press Approve on the hub" }, reset[2]];
+    expect(linked(start(), question({ steps })).error).toBeUndefined();
+  });
+
+  it("changes nothing with the flag off", () => {
+    expect(write(start(), question({ steps: reset })).error).toBeUndefined();
+  });
+
+  it("is on in the preview and dark on live until released", () => {
+    expect(hubFlags({ environment: "preview" }).stepLinks).toBe(true);
+    expect(hubFlags({ flags: { flags: {} } }).stepLinks).toBe(false);
   });
 });
 

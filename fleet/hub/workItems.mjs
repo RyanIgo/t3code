@@ -60,7 +60,7 @@ import {
   splitChoice,
 } from "./needTypes.mjs";
 import { FEEDBACK_KINDS, findEntry, logEvent, recordHistory } from "./entryHistory.mjs";
-import { putReleaseAway, stepsOf } from "./settledAsks.mjs";
+import { putReleaseAway, stepsOf, unlinkedStepGap } from "./settledAsks.mjs";
 import { isAskWrite, plainAskGap } from "./plainAsks.mjs";
 import { confirmAskGap, settledAlready } from "./settledInChat.mjs";
 import { answerCloses, closeTargets } from "./answerCloses.mjs";
@@ -1644,6 +1644,9 @@ function changeItemsOnce(current, body, context) {
       if (unplain) return { error: unplain };
     }
     const steps = stepsOf(body);
+    const unlinked =
+      isAgent(by) && hubFlags.stepLinks === true ? unlinkedStepGap(steps.steps) : null;
+    if (unlinked) return { error: unlinked };
     if (steps.steps && body.agentCant) steps.agentCant = clip(String(body.agentCant).trim(), 200);
     return reask(state, body, { at, by, steps });
   }
@@ -1651,6 +1654,8 @@ function changeItemsOnce(current, body, context) {
   // What Rigo does, step by step, on a new ask or a rewritten one.
   const checklist = isAgent(by) ? stepsOf(body) : {};
   if (checklist.error) return { error: checklist.error };
+  const unlinked = hubFlags.stepLinks === true ? unlinkedStepGap(checklist.steps) : null;
+  if (unlinked) return { error: unlinked };
   // Asks in plain language; commands only in a checklist that says why an agent can't.
   if (isAgent(by) && isAskWrite(body)) {
     const unplain = plainAskGap(body);
