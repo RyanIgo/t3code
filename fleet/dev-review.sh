@@ -51,6 +51,8 @@ copy_hub() {
   rm -rf "$next" && mkdir -p "$next"
   find "$repo_root/fleet/hub" -maxdepth 1 \( -name '*.mjs' -o -name '*.html' \) ! -name '*.test.mjs' \
     -exec cp {} "$next/" \;
+  # Like deploy-hub.sh: the migrations ship with the hub (the preview's own living-docs PGlite runs one).
+  mkdir -p "$next/migrations" && cp "$repo_root"/fleet/hub/migrations/*.sql "$next/migrations/"
   # Like deploy-hub.sh: without the flag file every hub-side release flag reads as off on the preview.
   cp "$repo_root/release-flags.json" "$next/release-flags.json"
   git -C "$repo_root" describe --always --dirty --abbrev=12 > "$next/hub-commit"
@@ -70,7 +72,7 @@ copy_hub() {
 launch_hub() {
   # A preview runs SQLite only and is given no database settings: it never reaches Postgres.
   HUB_ENV=preview HUB_STORE=sqlite HUB_DATABASE_URL= HUB_DATABASE_CA_CERT= HUB_MIRROR_CHATS_FROM="$hub_url" HUB_PORT="$hub_port" HUB_CONNECTOR_PORT="$((hub_port - 1))" HUB_OWNERS="$login" HUB_DATA="$state/data" HUB_WEB="$state/hub/no-web" \
-    HUB_GITHUB_TOKEN="$token" setsid node "$state/hub/server.mjs" >> "$state/hub.log" 2>&1 < /dev/null &
+    HUB_GITHUB_TOKEN="$token" HUB_PGLITE="$repo_root/fleet/hub/node_modules/@electric-sql/pglite/dist/index.js" setsid node "$state/hub/server.mjs" >> "$state/hub.log" 2>&1 < /dev/null &
   echo $! > "$state/hub.pid"
 }
 

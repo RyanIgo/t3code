@@ -60,6 +60,11 @@
       "stage": "dev",
       "what": "Maintenance review at 5:00 am and 5:00 pm run by each repo's Maintenance agent on its own repo (two scheduled tasks bound to its chat, notes on its own Maintenance review item): security and health checks, small fixes merged into its dev branch, the rest on its backlog",
       "item": "#232 M6 Maintenance daily review: security and health checks at 5:00 am and 5:00 pm that fix what they can and list the rest"
+    },
+    "ba95651c63a3-ok": {
+      "stage": "dev",
+      "what": "Living docs (charters' tabs and their versions) are read and saved in the hub's database; the doc files move in once, keeping ids, versions and links",
+      "item": "#235 M9 Living docs in Postgres: charter docs and their versions move into the database so you can give feedback by text and other channels"
     }
   }
 }
