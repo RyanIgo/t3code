@@ -1,9 +1,6 @@
 import type { ChatRoleType } from "../phoneRepos/phoneReposData";
 import type { WorkMode } from "./workItems";
 
-/** A typed chat still stored as Hands-on works, and is told, as Realtime. */
-export const TYPED_REALTIME_FLAG = "b239f0110a5e-ok";
-
 /** Maintenance runs on its own at 5:00 am and 5:00 pm, Rigo's local time. */
 const MAINTENANCE_HOURS = [5, 17] as const;
 
@@ -18,8 +15,8 @@ export const runningMode = (role: ChatRoleType | null): WorkMode =>
 
 /**
  * The mode the agent works in. A typed chat still stored as Hands-on works as Realtime;
- * paused (Later) and plain or ticket chats keep theirs. Read only, so the flag going off restores
- * the stored mode. The hub reads it the same way (fleet/hub/workItems.mjs chatMode).
+ * paused (Later) and plain or ticket chats keep theirs. Read only, never stored. The hub reads it
+ * the same way (fleet/hub/workItems.mjs chatMode).
  */
 export const agentMode = (role: ChatRoleType | null | undefined, mode: WorkMode): WorkMode =>
   mode === "handson" && role ? "realtime" : mode;
