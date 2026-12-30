@@ -61,7 +61,8 @@ Security
 Health
 
 5. **CI:** `gh run list -R <repo> --branch <dev> --limit 5`: the newest run failed, or none in 7
-   days while `<dev>` moved, is a finding.
+   days while `<dev>` moved, is a finding. Skip it for a repo whose `CLAUDE.md`/`AGENTS.md` says
+   CI is off on purpose (the Dev platform's t3code fork: Rigo, 30 Dec); its local checks stand in.
 6. **Scheduled runs:** T3 `list_scheduled_tasks`: one of this chat's tasks whose `lastRunStatus` is
    failed (this review's own previous run included).
 7. **Disk:** `df -h /` under 15% free is a finding.
