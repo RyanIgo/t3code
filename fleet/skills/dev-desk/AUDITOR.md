@@ -79,6 +79,8 @@ Check facts yourself (git, the live build, the hub); never take an agent's word 
    him with nothing asked. Over a day old, file it as `unkept-promise` against that chat: it posts
    the review, asks the question on the item, or moves the item.
 
+9. **Charters (Rigo, 30 Dec).** For each repo's Developer agent with open work (`node ~/.claude/skills/dev-desk/desk.mjs items charter <#n> status`, the repo page, its living doc): work running over a day with no charter item; a charter with no outcome from Rigo or no dated approval; a plan without milestone items (`M<n>` titles with `Charter: #<n>`), or milestones without done-when lines, test types or a 2-3 hour size; no lead agent or check-in times. File each as `drift` against that chat, naming the missing parts from SKILL.md's one shape, so the agent fixes it at its next check-in. Once per charter per day.
+
 Only file what you can show. No finding is a fine result.
 
 ## 3. File
