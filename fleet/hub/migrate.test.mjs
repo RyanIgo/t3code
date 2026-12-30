@@ -5,7 +5,7 @@ import * as NodePath from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
 
-import { HISTORY_TABLES, MIGRATIONS_TABLE, TABLES } from "./hubSchema.mjs";
+import { DOC_TABLES, HISTORY_TABLES, MIGRATIONS_TABLE, TABLES } from "./hubSchema.mjs";
 import {
   APPLICATION_NAME,
   checksumOf,
@@ -73,7 +73,7 @@ describe("parseEnv", () => {
 describe("listMigrations", () => {
   it("finds the migrations in order with a stable checksum", () => {
     const migrations = listMigrations();
-    expect(migrations.map((m) => m.name)).toEqual(["001_core", "002_history"]);
+    expect(migrations.map((m) => m.name)).toEqual(["001_core", "002_history", "003_living_docs"]);
     expect(migrations[0].checksum).toBe(checksumOf(migrations[0].sql));
   });
 
@@ -258,23 +258,33 @@ describe.skipIf(!testUrl)("against Postgres (HUB_TEST_DATABASE_URL)", () => {
       await client.query(`SET search_path TO ${schema}`);
       const lines = [];
       const first = await up(client, { log: (line) => lines.push(line) });
-      expect(first.pending.map((m) => m.name)).toEqual(["001_core", "002_history"]);
+      expect(first.pending.map((m) => m.name)).toEqual([
+        "001_core",
+        "002_history",
+        "003_living_docs",
+      ]);
       const { rows } = await client.query(
         "SELECT table_name FROM information_schema.tables WHERE table_schema = $1 ORDER BY table_name",
         [schema],
       );
       expect(rows.map((row) => row.table_name)).toEqual(
         [
-          ...[...Object.values(TABLES), ...Object.values(HISTORY_TABLES)].map(
-            (table) => table.name,
-          ),
+          ...[
+            ...Object.values(TABLES),
+            ...Object.values(HISTORY_TABLES),
+            ...Object.values(DOC_TABLES),
+          ].map((table) => table.name),
           MIGRATIONS_TABLE,
         ].sort(),
       );
       const second = await up(client, { log: () => {} });
       expect(second.pending).toEqual([]);
       const now = await status(client, { log: () => {} });
-      expect(now.applied.map((m) => m.name)).toEqual(["001_core", "002_history"]);
+      expect(now.applied.map((m) => m.name)).toEqual([
+        "001_core",
+        "002_history",
+        "003_living_docs",
+      ]);
       // The file itself re-runs cleanly (IF NOT EXISTS everywhere).
       for (const { sql } of listMigrations()) await client.query(sql);
     } finally {
