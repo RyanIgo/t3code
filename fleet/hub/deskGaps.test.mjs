@@ -6,7 +6,7 @@ import { needsList } from "./needs.mjs";
 import { planHelperWake } from "./stalls.mjs";
 import { changeItems, emptyItems, flagOffReason, itemsView } from "./workItems.mjs";
 import { flagBody } from "../skills/dev-desk/flagArgs.mjs";
-import { unbatchedUnflagged } from "../skills/dev-desk/releaseCut.mjs";
+import { batchFlags, unbatchedUnflagged } from "../skills/dev-desk/releaseCut.mjs";
 
 const DEV = "dev-thread-0001";
 const HELPER = "helper-thread-0001";
@@ -74,6 +74,20 @@ describe("#112: `items flag N flagged` on a done item", () => {
       revert: "abc1234",
     });
     expect(flagBody(3, ["3", "my-flag"])).toEqual({ op: "flag", item: 3, name: "my-flag" });
+    expect(flagBody(3, ["3", "name", "my-flag-2"])).toEqual({
+      op: "flag",
+      item: 3,
+      name: "my-flag-2",
+    });
+  });
+
+  it("#245: `name <flag>` makes the cut switch on the follow-up's flag, not the shipped one", () => {
+    let { state } = step(emptyItems(), { op: "create", title: "Modes" }, 0, asRigo);
+    state = step(state, flagBody(1, ["1", "flagged"]), 1, asDev).state;
+    const first = batchFlags(state.items, [1]);
+    expect(first).toEqual([state.items[0].id]);
+    state = step(state, flagBody(1, ["1", "name", `${first[0]}-2`]), 2, asDev).state;
+    expect(batchFlags(state.items, [1])).toEqual([`${first[0]}-2`]);
   });
 });
 

@@ -14,8 +14,10 @@ export const MODE_BANNERS = {
  * preview (a dev build) shows every flag on, and the batch's release branch turns on only the
  * passed items' flags. An item that can't sit behind one blocks every batch until it passes.
  */
-export function flagRule(item, nameUnflaggable) {
-  const name = item.flag?.name ?? item.id;
+export function flagRule(item, nameUnflaggable, current = null) {
+  // `current` (with its flag on): the follow-up flag when the item's own one shipped, and the
+  // command that records a flag on the item so the release cut and cleanup find it.
+  const name = current?.next ?? item.flag?.name ?? item.id;
   if (item.unflaggable)
     return `Release flag: NONE (named by the dev thread: ${item.unflaggable.reason}). Ship the change as is; it blocks every release batch until it passes or is reverted, so keep it small.`;
   if (item.flagged !== true)
@@ -23,7 +25,17 @@ export function flagRule(item, nameUnflaggable) {
       ? "Release flag: OFF (Rigo switched it off for this item). Ship the change as is; it blocks every release batch until it passes or is reverted."
       : "Release flag: NONE (the item was made before release flags existed). Ship the change as is; it blocks every release batch until it passes or is reverted.";
   return [
+    ...(current?.next
+      ? [
+          `Its flag "${item.flag?.name ?? item.id}" already shipped in batch #${current.shippedIn} and was removed, so this follow-up goes behind a new flag. First record it on the item: ${current.record(name)}`,
+        ]
+      : []),
     `Release flag: ON (the default for every item). Put the whole change behind flag "${name}": add "${name}": { "stage": "${item.flag?.approved ?? "dev"}", "what": "<one line>", "item": "#${item.number} ${item.title}" } to release-flags.json and gate what it changes with useReleaseFlag("${name}") (a repo without release-flags.json: its own flag, off on live by default). The preview shows it; live keeps it dark until a release batch with this item turns it on.`,
+    ...(current
+      ? [
+          `If you put it behind any other flag, record that one on the item before you merge (${current.record("<flag>")}): the release cut turns on only the flag the item names.`,
+        ]
+      : []),
     `If it can't sit behind a flag (a schema change, a shared refactor), say why before you merge: ${nameUnflaggable}. Such an item blocks every release batch until it passes or is reverted.`,
   ].join("\n");
 }
@@ -91,7 +103,10 @@ export function proofRule(item, desk, at) {
  * dev thread's id; `worktree`, `branch` (the helper's own) and `dev` (the branch it merges into)
  * are optional.
  */
-export function helperBrief(item, { chat, worktree, branch, dev, fix = false } = {}) {
+export function helperBrief(
+  item,
+  { chat, worktree, branch, dev, fix = false, flagShipped = null } = {},
+) {
   const desk = `node ~/.claude/skills/dev-desk/desk.mjs items`;
   const at = `--chat ${chat}`;
   // Commands take the bare number: an unquoted "#9" starts a shell comment.
@@ -122,7 +137,11 @@ export function helperBrief(item, { chat, worktree, branch, dev, fix = false } =
     images.length
       ? `Screenshots (save one with: node ~/.claude/skills/dev-desk/desk.mjs image <id> <file>, then read it): ${images.join(", ")}`
       : "",
-    flagRule(item, `${desk} flag ${num} none "<why>" ${at}`),
+    flagRule(
+      item,
+      `${desk} flag ${num} none "<why>" ${at}`,
+      flagShipped && { ...flagShipped, record: (flag) => `${desk} flag ${num} name ${flag} ${at}` },
+    ),
     worktree ? `Work only in: ${worktree}` : "Work in your own worktree.",
     `Commit on ${branch ? `branch ${branch}` : "your own branch"}. When the project's checks pass, merge it into ${into}: pull, merge, push. If the push is rejected, pull and retry; never force-push.`,
     "No deploy or release, and no test cards: the dev thread refreshes its preview, posts the cards and deploys only a release batch Rigo approved.",

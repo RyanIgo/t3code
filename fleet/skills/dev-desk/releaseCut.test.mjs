@@ -7,10 +7,12 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   batchFlags,
+  batchFlagsMissing,
   batchStagePlan,
   batchStages,
   checkReleaseFix,
   cutReleaseBranch,
+  flagShippedOf,
   gitIsAncestor,
   gitStageReader,
   parseStages,
@@ -714,5 +716,43 @@ describe("release cut: the cut commit is resolved once", () => {
 
   it("a ref git can't find refuses, naming it", () => {
     expect(() => resolveCutBase(NodeOS.tmpdir(), "no-such-ref")).toThrow(/can't find no-such-ref/);
+  });
+});
+
+describe("#245: an item's flag after its first one shipped", () => {
+  const item = { id: "e3c5fc2a027f-ok", number: 239, flagged: true };
+  const used = (number, flags) => ({ number, status: "used", items: [239], release: { flags } });
+
+  it("an unshipped flag gives the brief nothing extra", () => {
+    expect(flagShippedOf(item, { batches: [] })).toEqual({});
+    expect(flagShippedOf(item, { batches: [used(104, ["other"])] })).toEqual({});
+  });
+
+  it("a shipped flag names the follow-up's, past any follow-up that shipped too", () => {
+    expect(flagShippedOf(item, { batches: [used(105, [item.id])] })).toEqual({
+      next: `${item.id}-2`,
+      shippedIn: 105,
+    });
+    const named = { ...item, flag: { name: `${item.id}-2` } };
+    const batches = [used(105, [item.id]), used(107, [`${item.id}-2`])];
+    expect(flagShippedOf(named, { batches })).toEqual({ next: `${item.id}-3`, shippedIn: 107 });
+    // A flag a staged cut left at dev isn't in release.flags: still unshipped.
+    expect(flagShippedOf(item, { batches: [{ ...used(105, []), status: "approved" }] })).toEqual(
+      {},
+    );
+  });
+
+  it("the cut finds batch items naming a flag release-flags.json lacks", () => {
+    const items = [
+      item,
+      { id: "wi_2", number: 2, flagged: true },
+      { id: "wi_3", number: 3, flagged: false },
+    ];
+    const text = file({ wi_2: { stage: "dev" } });
+    expect(batchFlagsMissing(items, [239, 2, 3], text)).toEqual([{ number: 239, name: item.id }]);
+    const renamed = [{ ...item, flag: { name: "b239f0110a5e-ok" } }, ...items.slice(1)];
+    expect(batchFlagsMissing(renamed, [239, 2], file({ wi_2: {}, "b239f0110a5e-ok": {} }))).toEqual(
+      [],
+    );
   });
 });

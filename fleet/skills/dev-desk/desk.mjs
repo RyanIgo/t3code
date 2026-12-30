@@ -48,6 +48,8 @@ import {
 } from "./charter.mjs";
 import {
   batchFlags,
+  batchFlagsMissing,
+  flagShippedOf,
   batchStagePlan,
   checkReleaseFix,
   cutReleaseBranch,
@@ -1097,7 +1099,7 @@ async function items(sub, allArgs) {
   items proof <#n> code|e2e|live "<what was proved>" [--result "<command and its output>"] [--build <sha>] [--image <file>]...   # #214: what you proved, on the item's Testing section: code tests you ran; e2e: you drove the preview (a screenshot or more); live: your check after the release
   items kind <#n> ui|plumbing   # #91: ui (default) passes by Rigo's test card; plumbing (guards, wakes, rules, hub logic) by your check + the auditor
   items verify <#n> "<what was checked>" --result "<command and its output>" --build <sha>   # #91, dev thread, plumbing only: record the agent check, which passes the item; the auditor looks afterwards and can send it back
-  items flag <#n> none "<why: schema change, shared refactor>" | flagged | on | live <build> | reverted <revert commit sha> | merged-again [--why "<why>" --rec Allow|Decline]   # #69 (on: put it behind its flag; live: it already went out at <build>): name an item that can't sit behind a flag (it blocks every batch until it passes or is reverted)
+  items flag <#n> none "<why: schema change, shared refactor>" | flagged | on | live <build> | reverted <revert commit sha> | merged-again | name <flag> [--why "<why>" --rec Allow|Decline]   # #69 (on: put it behind its flag; live: it already went out at <build>): name an item that can't sit behind a flag (it blocks every batch until it passes or is reverted)
   items deploy start ["<first step>"] [--batch <#>] | step "<what just happened>" | done "<what went out>" [--later <machine>]... [--pr <url>] [--server-skip "<why>"] | failed "<why>"   # fleet: done refuses while the hub's server build lacks the release's apps/server or packages changes
   items deploy wait "<why it's critical>" --item <#n>   # critical change: holds for Rigo's go-ahead (red on his phone)
   items deploy rollback "<what didn't come up; what you put back>"   # app didn't come up: ends the deploy, tells Rigo
@@ -1412,6 +1414,24 @@ async function items(sub, allArgs) {
         (item) => batch.items.includes(item.number) && (item.flagged === false || item.unflaggable),
       );
       const names = batchFlags(answer.body.items, batch.items);
+      // An item still naming a flag an earlier release shipped and removed would ship its
+      // follow-up dark; refuse until it names the flag its work is behind now.
+      if (answer.body.hubFlags?.currentFlag) {
+        let baseFlags = null;
+        try {
+          baseFlags = NodeChildProcess.execFileSync("git", ["show", `${base}:${FLAGS_FILE}`], {
+            cwd,
+            encoding: "utf8",
+            stdio: ["ignore", "pipe", "ignore"],
+          });
+        } catch {}
+        const unnamed =
+          baseFlags === null ? [] : batchFlagsMissing(answer.body.items, batch.items, baseFlags);
+        if (unnamed.length)
+          fail(
+            `Not cut: ${FLAGS_FILE} at ${base.slice(0, 10)} has no flag ${unnamed.map((entry) => `${entry.name} (#${entry.number})`).join(", ")}, so the release would switch nothing on for ${unnamed.length === 1 ? "it" : "them"}. If its work is behind another flag (a follow-up after its first flag shipped), record that flag: ${unnamed.map((entry) => `items flag ${entry.number} name <flag>`).join("; ")}; then cut again.`,
+          );
+      }
       // Staged rollout: each item ships at the stage Rigo approved on its card (or
       // --stage <item #>=dev|me|everyone), else everyone.
       let overrides = {};
@@ -1876,6 +1896,7 @@ async function items(sub, allArgs) {
         branch: options.branch,
         dev: options.dev,
         fix,
+        flagShipped: answer.body.hubFlags?.currentFlag ? flagShippedOf(item, answer.body) : null,
       }),
     );
     if (fix && !item.comments.some((c) => c.kind === "result" && c.outcome === "fail"))

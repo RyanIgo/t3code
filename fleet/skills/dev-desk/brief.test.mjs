@@ -337,3 +337,31 @@ describe("planned items", () => {
     expect(text).toContain("Then stop and report back; don't guess.");
   });
 });
+
+describe("#245: the brief's flag after the item's first one shipped", () => {
+  const flagged = { ...item, id: "e3c5fc2a027f-ok", number: 239, flagged: true };
+
+  it("names the follow-up flag and the command that records it first", () => {
+    const text = helperBrief(flagged, {
+      chat,
+      flagShipped: { next: "e3c5fc2a027f-ok-2", shippedIn: 105 },
+    });
+    expect(text).toContain(`Its flag "e3c5fc2a027f-ok" already shipped in batch #105`);
+    expect(text).toContain(`items flag 239 name e3c5fc2a027f-ok-2 --chat ${chat}`);
+    expect(text).toContain(`Put the whole change behind flag "e3c5fc2a027f-ok-2"`);
+    expect(text).toContain("items flag 239 name <flag>");
+  });
+
+  it("an unshipped flag keeps the item's own, with the record line", () => {
+    const text = helperBrief(flagged, { chat, flagShipped: {} });
+    expect(text).toContain(`Put the whole change behind flag "e3c5fc2a027f-ok"`);
+    expect(text).not.toContain("already shipped");
+    expect(text).toContain("items flag 239 name <flag>");
+  });
+
+  it("with its flag off (an older hub) the brief is as before", () => {
+    const text = helperBrief(flagged, { chat });
+    expect(text).not.toContain("name <flag>");
+    expect(text).not.toContain("already shipped");
+  });
+});

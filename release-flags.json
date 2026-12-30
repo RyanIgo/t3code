@@ -90,6 +90,11 @@
       "stage": "everyone",
       "what": "One count for what needs you: Your turn is the one list, every count says the same number and opens it (filtered to the chat where it sits); clear labels with hover text; one + in the top bar for New ticket",
       "item": "#241 M12b One count for what needs you, clear labels, one New ticket"
+    },
+    "a1003b6f6a71-ok": {
+      "stage": "dev",
+      "what": "An item names the flag its work is behind now (items flag <#n> name <flag>): a follow-up whose first flag shipped gets a new one in its brief, and the release cut refuses while a batch item names a flag release-flags.json lacks",
+      "item": "#245 Release cut misses an item's second switch"
     }
   }
 }

@@ -9,6 +9,41 @@ export const FLAGS_FILE = "release-flags.json";
 /** The flag a Work Item's work ships behind: its own id unless the agent named one. */
 export const itemFlagName = (item) => item?.flag?.name ?? item?.id ?? null;
 
+/** The used batch that already shipped flag `name` to everyone (its entry then cleaned up). */
+export const shippedBatch = (name, batches) =>
+  (batches ?? []).find((b) => b.status === "used" && (b.release?.flags ?? []).includes(name)) ??
+  null;
+
+/**
+ * The flag a follow-up goes behind once the item's own flag shipped: `<id>-2`, `-3`, ... the
+ * first no used batch shipped.
+ */
+export function followUpFlagName(item, batches) {
+  for (let n = 2; ; n++) {
+    const name = `${item.id}-${n}`;
+    if (!shippedBatch(name, batches)) return name;
+  }
+}
+
+/**
+ * What a helper's brief says about the item's flag: `{}` while its flag is unshipped, else
+ * the follow-up flag to record (`next`) and the batch that shipped the first (`shippedIn`).
+ */
+export function flagShippedOf(item, { batches } = {}) {
+  const shipped = shippedBatch(itemFlagName(item), batches);
+  return shipped ? { next: followUpFlagName(item, batches), shippedIn: shipped.number } : {};
+}
+
+/** The batch's items whose flag the release-flags.json text doesn't have. */
+export function batchFlagsMissing(items, numbers, fileText) {
+  const flags = JSON.parse(fileText).flags ?? {};
+  const byNumber = new Map((items ?? []).map((item) => [item.number, item]));
+  return (numbers ?? [])
+    .map((n) => byNumber.get(n))
+    .filter((item) => item && itemBehindFlag(item) && !flags[itemFlagName(item)])
+    .map((item) => ({ number: item.number, name: itemFlagName(item) }));
+}
+
 /** Whether the item's work sits behind its flag (not switched off, not named unflaggable). */
 export const itemBehindFlag = (item) => item?.flagged !== false && !item?.unflaggable;
 

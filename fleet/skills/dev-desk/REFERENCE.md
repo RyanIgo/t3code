@@ -60,7 +60,7 @@ desk items decided <#n|asks> "<decision>" --source "<where Rigo said it>" [--ans
 desk items foryou <#n> --answer "<short>" --next "<what Rigo does next>"   # dev thread, or the item's helper (#98)
 desk items kind <#n> ui|plumbing
 desk items verify <#n> "<what was checked>" --result "<command and its output>" --build <sha>   # plumbing, dev thread
-desk items flag <#n> none "<why>" | flagged | reverted <revert sha> | live <build> | merged-again
+desk items flag <#n> none "<why>" | flagged | reverted <revert sha> | live <build> | merged-again | name <flag>
 desk items plan <#n> [off]   # planning prompt (deliverables with runnable checks, saved in the item's details); off drops the plan
 desk items charter "<feature>" | charter <#n> status|off | charter <#n> add "<what>" --to M<n> --effect "<schedule effect>"   # pilot: feature charter prompt (ten parts + plan); status = manager + technical views with times; add = proposed scope line in the plan
 desk items skeptic <#n>   # pilot: skeptic brief for a charter or a merged milestone (advises, never blocks)
@@ -140,7 +140,7 @@ desk audit list | audit summary [--since <iso>]
 **Flags in detail**
 
 - The preview is a dev build, so every flag is on there. Entry: `"<id>": { "stage": "dev", "what": "…", "item": "<chat> #<n> <title>" }`. A repo without `release-flags.json` uses its own flag, off on live by default. Rigo can take a flag to Me on the card (live for him only); copy his stage into the file.
-- `items flag <#n> flagged` puts the item behind its flag: it takes back a `none` and switches the flag on (#112; a done legacy item stops blocking batches). An item whose flag Rigo switched off counts as unflaggable. After its merge is reverted, `items flag <#n> reverted <revert sha>` (the hub checks it against git).
+- `items flag <#n> flagged` puts the item behind its flag: it takes back a `none` and switches the flag on (#112; a done legacy item stops blocking batches). An item whose flag Rigo switched off counts as unflaggable. After its merge is reverted, `items flag <#n> reverted <revert sha>` (the hub checks it against git). Work behind a flag other than the item's own (a follow-up after its first flag shipped and was removed; its brief names the new one) is recorded with `items flag <#n> name <flag>` before the merge: the cut turns on only the flag the item names, and refuses while one names a flag `release-flags.json` lacks (#245).
 
 ## 4. Helpers and wakes
 
