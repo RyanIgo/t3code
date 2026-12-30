@@ -111,6 +111,11 @@ One line, as the run's whole reply and as a note on your review item (step 0):
 desk items note <#review item> "Maintenance <YYYY-MM-DD HH:MM> · <ok | n findings>: fixed <k> (<what>, merged at <sha>) · proposed <m> (<titles>) · not checked: <list or none>" --chat <this chat>
 ```
 
+Then refresh the working doc (#236): `desk workdoc --publish --chat <this chat>`. It renders
+this run's note, the run history, the open findings from the backlog and what couldn't be checked,
+and opens from the chat's doc button. Never write it by hand. If it fails, say so in the reply
+after the line; the run itself still counts.
+
 On time means the run starts within 15 minutes of 5:00 or 17:00 on the agent's home machine. If
 the note can't be posted, the reply is the line, marked "not posted".
 

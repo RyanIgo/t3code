@@ -60,6 +60,11 @@
       "stage": "dev",
       "what": "Maintenance review at 5:00 am and 5:00 pm run by each repo's Maintenance agent on its own repo (two scheduled tasks bound to its chat, notes on its own Maintenance review item): security and health checks, small fixes merged into its dev branch, the rest on its backlog",
       "item": "#232 M6 Maintenance daily review: security and health checks at 5:00 am and 5:00 pm that fix what they can and list the rest"
+    },
+    "e106fbc389f2-ok": {
+      "stage": "dev",
+      "what": "Working docs: each Front-end and Maintenance agent's one doc (what waits on Rigo, his feedback in flight, shipped, up next; or runs, findings and what couldn't be checked), rendered from hub data by desk workdoc and opened from the chat's doc button",
+      "item": "#236 M7 Hand over: Developer agents run their own charters; Front-end and Maintenance each get one working doc"
     }
   }
 }

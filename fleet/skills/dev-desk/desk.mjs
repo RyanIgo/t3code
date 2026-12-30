@@ -75,6 +75,7 @@ import {
   withSignIn,
 } from "./cardCheck.mjs";
 import { deployDoneServerGap, hubServerCommit } from "./releaseChanges.mjs";
+import { docKindFor, existingWorkDoc, frontEndDoc, maintenanceDoc, WORK_TAB } from "./workDoc.mjs";
 
 // The hub runs one rolling release: say "Release 72", never "batch #72" (set by call()).
 let oneRelease = false;
@@ -2613,6 +2614,86 @@ async function audit(sub, args) {
   fail(AUDIT_USAGE);
 }
 
+const WORKDOC_USAGE =
+  "Usage: node desk.mjs workdoc [--chat <thread id>] [--publish] [--out <file.html>] [--tz <time zone>]   # M7 (#236): a Front-end or Maintenance agent's working doc from hub data; --publish puts it on the chat's doc button (first time) or updates it in place";
+
+/**
+ * `workdoc`: renders the chat's working doc (Front-end: what waits on Rigo, his feedback in
+ * flight, shipped, up next; Maintenance: its runs and findings) and, with --publish, publishes it
+ * as the chat's living doc the first time and updates its one tab after.
+ */
+async function workdoc(args) {
+  const publish = args.includes("--publish");
+  const options = flags(args.filter((arg) => arg !== "--publish"));
+  const chat = options.chat || thisThread();
+  if (!THREAD_ID.test(chat)) fail(WORKDOC_USAGE);
+  const answer = await call(`/fleet/workitems/${encodeURIComponent(chat)}`);
+  if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
+  const state = answer.body;
+  // Behind its release flag: a hub that names it off skips quietly, so a scheduled run never fails on it.
+  if (state.hubFlags?.workDocs === false) {
+    console.log("Working docs aren't on for this hub yet (#236); nothing published.");
+    return;
+  }
+  const role = String(state.record ?? "").split("|")[1] ?? null;
+  const kind = docKindFor(role);
+  if (!kind || !state.app)
+    fail(
+      `This chat isn't a repo's Front-end or Maintenance agent (record: ${state.record ?? "none"}). A Developer agent keeps its charter instead.`,
+    );
+  const now = Date.now();
+  const timeZone = options.tz || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const doc =
+    kind === "frontend"
+      ? frontEndDoc({ app: state.app, items: state.items, batches: state.batches, now, timeZone })
+      : maintenanceDoc({
+          app: state.app,
+          items: state.items,
+          backlog: (await projectCall(state.app, "")).backlog,
+          batches: state.batches,
+          now,
+          timeZone,
+          repoPage: `${hubUrl()}/fleet/project?app=${encodeURIComponent(state.app)}`,
+        });
+  if (options.out) NodeFS.writeFileSync(options.out, doc.html);
+  if (!publish) {
+    console.log(
+      `${doc.title}: ${doc.html.length} characters${options.out ? `, written to ${options.out}` : ""}. Add --publish to put it on the hub.`,
+    );
+    return;
+  }
+  const author = kind === "frontend" ? "Front-end agent" : "Maintenance agent";
+  const list = await call("/fleet/artifacts");
+  if (list.status !== 200) fail(list.body?.error ?? `The hub answered ${list.status}.`);
+  const existing = existingWorkDoc(list.body.artifacts, chat);
+  if (existing) {
+    const saved = await call(`/fleet/artifacts/${existing.id}/tabs/${WORK_TAB.key}`, {
+      method: "POST",
+      body: JSON.stringify({ html: doc.html, title: WORK_TAB.title, author }),
+    });
+    if (saved.status !== 200) fail(saved.body?.error ?? `The hub answered ${saved.status}.`);
+    console.log(
+      `${saved.body.unchanged ? "Unchanged" : `Updated (version ${saved.body.version})`}: [${existing.title}](${hubUrl()}/a/${existing.id})`,
+    );
+    return;
+  }
+  const created = await call("/fleet/artifacts", {
+    method: "POST",
+    body: JSON.stringify({
+      kind: "doc",
+      title: doc.title,
+      author,
+      tabs: [{ ...WORK_TAB, html: doc.html }],
+      thread: { environmentId: "", threadId: chat },
+    }),
+  });
+  if (created.status !== 201 && created.status !== 200)
+    fail(created.body?.error ?? `The hub answered ${created.status}.`);
+  console.log(
+    `Published: [${doc.title}](${hubUrl()}/a/${created.body.id}). It opens from the chat's doc button.`,
+  );
+}
+
 const [command, first, ...rest] = process.argv.slice(2);
 if (command === "page") await page(first, rest);
 else if (command === "backlog") await backlog(first, rest);
@@ -2627,6 +2708,7 @@ else if (command === "on" || command === "ask" || command === "waiting")
 else if (command === "role") await role(first, rest);
 else if (command === "decide") refuseRetired('"decide"');
 else if (command === "audit") await audit(first, rest);
+else if (command === "workdoc") await workdoc([first, ...rest].filter(Boolean));
 else if (command === "finding") await finding(first, rest);
 else if (command === "decisions") refuseRetired('"decisions"');
 // The retired turn-report Stop hook may linger in an old settings.json: do nothing for it.
@@ -2638,5 +2720,5 @@ else if (command === "asks")
   });
 else
   fail(
-    'Usage: node desk.mjs page [show|set …] | records [show|set <mode> …] | image <id> <file> | items [show|add|status|update|note|test|ask|flag|remove|release|deploy …] | backlog [list|add|move|take|drop …] | ticket [list|show|new|take|step|summary|heard|waiting|close …] | asks [--hook|none] | chats [done <thread> "<where>"] | on "<text>" | ask "<prompt>" | waiting off | role <level> … | finding [fixed|dispute …] | audit [context|finding|list|summary|close|send-back|confirm|dispute …]',
+    'Usage: node desk.mjs page [show|set …] | records [show|set <mode> …] | image <id> <file> | items [show|add|status|update|note|test|ask|flag|remove|release|deploy …] | backlog [list|add|move|take|drop …] | ticket [list|show|new|take|step|summary|heard|waiting|close …] | asks [--hook|none] | chats [done <thread> "<where>"] | on "<text>" | ask "<prompt>" | waiting off | role <level> … | workdoc [--publish] | finding [fixed|dispute …] | audit [context|finding|list|summary|close|send-back|confirm|dispute …]',
   );

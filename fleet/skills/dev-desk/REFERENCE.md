@@ -63,6 +63,7 @@ desk items verify <#n> "<what was checked>" --result "<command and its output>" 
 desk items flag <#n> none "<why>" | flagged | reverted <revert sha> | live <build> | merged-again | name <flag>
 desk items plan <#n> [off]   # planning prompt (deliverables with runnable checks, saved in the item's details); off drops the plan
 desk items charter "<feature>" | charter <#n> status|off | charter <#n> add "<what>" --to M<n> --effect "<schedule effect>"   # pilot: feature charter prompt (ten parts + plan); status = manager + technical views with times; add = proposed scope line in the plan
+desk workdoc [--publish] [--chat <thread>] [--out <file.html>]   # M7 (#236): a Front-end or Maintenance agent's working doc from hub data; --publish: the chat's doc (made once, its one tab updated after)
 desk items skeptic <#n>   # pilot: skeptic brief for a charter or a merged milestone (advises, never blocks)
 desk items evaluate <#n> --build <merged sha> [--worktree <path>]   # pilot: evaluator brief for a planned item, read-only, no gate
 desk items brief <#n> --worktree <path> --branch <branch> [--dev <dev branch>] [--fix]
