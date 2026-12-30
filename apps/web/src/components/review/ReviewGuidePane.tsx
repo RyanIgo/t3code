@@ -34,7 +34,6 @@ import { useFleetChat } from "~/fleet/sidebar/fleetSidebarData";
 import { guideRoleLine } from "~/fleet/chatPage/chatPageBits";
 import { appActionBlock, appActionLabel } from "~/fleet/review/appLinks";
 import { useMachineStatus } from "~/fleet/review/useMachineStatus";
-import { useThreadMessageSender } from "~/fleet/review/useThreadMessageSender";
 
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
@@ -377,49 +376,6 @@ const ONLINE_DOT: Record<AppOnline, string> = {
   unknown: "bg-muted-foreground/40",
 };
 
-/**
- * Fleet fork: the app under review for a chat (the first app link its agent posted), a way to
- * open it in T3's browser on the right, and a sender that asks the chat's agent to start or stop
- * it. Used by the Work Items view, which replaces the guide while the chat is folded away.
- */
-export function useReviewApp(threadRef: ScopedThreadRef): {
-  readonly url: string | null;
-  readonly open: () => void;
-  readonly ask: ((text: string) => Promise<void>) | undefined;
-} {
-  const turnItems = useThreadVisibleTurnItems(threadRef);
-  const thread = useQuietThreadShell(threadRef);
-  const pullRequests = collectReviewPullRequests(thread?.pullRequests ?? []);
-  const links = collectReviewLinks(
-    turnItems.flatMap(({ item }) =>
-      item.type === "assistant_message" && !item.streaming ? [item.text] : [],
-    ),
-    new Set(pullRequests.map((pr) => pr.url)),
-  );
-  const url = reviewAppTarget(links, window.location.host)?.url ?? null;
-  const openPreview = useAtomCommand(previewEnvironment.open, { reportFailure: false });
-  const ask = useThreadMessageSender(threadRef);
-  const open = () => {
-    if (url === null) return;
-    const existing = Object.values(readThreadPreviewState(threadRef).sessions).find(
-      (session) => sessionUrl(session) === url,
-    );
-    if (existing) {
-      useRightPanelStore.getState().openBrowser(threadRef, existing.tabId);
-      return;
-    }
-    void openUrlInPreview({ threadRef, url, openPreview }).then((result) => {
-      if (result._tag === "Failure")
-        toastManager.add({
-          type: "error",
-          title: "Could not open the browser",
-          description: "Check that this machine can reach the address, then try again.",
-        });
-    });
-  };
-  return { url, open, ask };
-}
-
 const START_ASK =
   "Start the app for review on this machine (t3-app-review) and post its localhost address, e.g. http://localhost:<port>/<page>: it opens in my side browser, which runs on your machine. No Tailscale address unless I ask to share it. If you can't start it (no start command for this project, or anything else), say why in one line.";
 const STOP_ASK = "Stop the app server you started for review, then confirm it is down.";
@@ -434,7 +390,7 @@ const clock = (ms: number) => {
  * Start and Stop are messages to the chat's agent, so the bar shows the request under way (with
  * a timer, checking every few seconds) until the light shows it done, or says to look at the chat.
  */
-export function AppBar(props: {
+function AppBar(props: {
   readonly url: string | null;
   readonly onOpen: () => void;
   readonly onAsk: ((text: string) => Promise<void>) | undefined;

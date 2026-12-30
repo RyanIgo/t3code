@@ -32,8 +32,6 @@ import { CHIP_ROLES, type NowChip, nowChip } from "../desktopHome/desktopRepoDat
 import {
   type Agent,
   agentChat,
-  agentLine,
-  agentLook,
   repoAgentStatus,
   agentWhere,
   type BacklogItem,
@@ -52,22 +50,8 @@ import { Folded } from "../formParts";
 import { useRepoItemsLinks } from "../repoItems/useRepoItemsLinks";
 import { RepoReviewLine } from "../reviewQueue/ReviewQueue";
 import { useScreenNow } from "../useScreenNow";
-import {
-  AGENT_STATUS_DOT,
-  AGENT_STATUS_WORD,
-  agentAsks,
-  agentStatusLine,
-  ONE_AGENT_STATUS_FLAG,
-} from "../agentStatus";
+import { AGENT_STATUS_DOT, AGENT_STATUS_WORD, agentAsks, agentStatusLine } from "../agentStatus";
 import { useOneList } from "../needs/OneList";
-import { useReleaseFlag } from "../releaseFlags";
-
-const LOOK_DOT = {
-  waiting: "bg-warning",
-  working: "bg-info",
-  idle: "bg-muted-foreground/50",
-  none: "bg-border",
-} as const;
 
 const AGENT_SHORT: Record<string, string> = {
   frontend: "Front-end",
@@ -122,15 +106,12 @@ function AgentCard(props: {
   const router = useRouter();
   // The repo's Work Items page, on this agent's chat.
   const itemsPage = useRepoItemsLinks();
-  const look = agentLook(agent);
   const where = agentWhere(agent);
   const start = startAgentLink(page, agent);
   const list = useOneList();
   const now = useScreenNow().getTime();
-  const one = useReleaseFlag(ONE_AGENT_STATUS_FLAG)
-    ? repoAgentStatus(agent, now, agentAsks(list, page.app, agent.role))
-    : null;
-  const onYou = one ? one === "you" : look === "waiting";
+  const one = repoAgentStatus(agent, now, agentAsks(list, page.app, agent.role));
+  const onYou = one === "you";
   return (
     <div
       className={cn(
@@ -140,12 +121,8 @@ function AgentCard(props: {
     >
       <div className="flex items-center gap-2">
         <span
-          aria-label={one ? AGENT_STATUS_WORD[one] : undefined}
-          aria-hidden={one ? undefined : true}
-          className={cn(
-            "size-2 shrink-0 rounded-full",
-            one ? AGENT_STATUS_DOT[one] : LOOK_DOT[look],
-          )}
+          aria-label={AGENT_STATUS_WORD[one]}
+          className={cn("size-2 shrink-0 rounded-full", AGENT_STATUS_DOT[one])}
         />
         <span className="font-semibold">{agent.name}</span>
         {agent.chats.length > 1 ? (
@@ -153,19 +130,15 @@ function AgentCard(props: {
         ) : null}
       </div>
       <p className="truncate text-xs text-muted-foreground">
-        {where
-          ? `Chat: ${where}`
-          : `${one ? "Stopped" : "No live chat"}: messages wait until you start one`}
+        {where ? `Chat: ${where}` : "Stopped: messages wait until you start one"}
       </p>
       <p className="line-clamp-3 text-sm">
         {onYou && (chat?.ask ?? chat?.waitingFor) ? (
           <span className="font-medium text-warning-foreground">
             {chat?.ask ?? chat?.waitingFor}
           </span>
-        ) : one ? (
-          agentStatusLine(one, chat?.on)
         ) : (
-          agentLine(agent)
+          agentStatusLine(one, chat?.on)
         )}
       </p>
       <div className="grid grid-cols-3 gap-1.5">

@@ -146,7 +146,6 @@ import {
   planWake,
   resettleAll,
   setStatusRule,
-  setTypedRealtime,
   chatMode,
   setDoneWhenLive,
   doneAllLive,
@@ -335,7 +334,6 @@ setDoneWhenLive(true);
 // A Deploy press while one runs queues, with the flag on (deployPick.mjs).
 setDeployNext(HUB_FLAGS.deployNext);
 // Typed chats still stored as Hands-on work as Realtime, with the flag on.
-setTypedRealtime(HUB_FLAGS.typedRealtime);
 setAutoRelease(true);
 // Per-machine keys and per-chat tokens; HUB_CHAT_TOKENS=off turns them off.
 const CHAT_TOKENS_ON = chatTokensOn({

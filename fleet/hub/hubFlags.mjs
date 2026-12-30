@@ -21,8 +21,6 @@ export const HUB_FLAG_IDS = {
   // Refuses an ask, review or test card without its context lines. Its own flag, like cardRules:
   // on only once every machine has the desk.mjs that sends them.
   askContextRules: "77167126df2c_rules",
-  // A typed chat still stored as Hands-on works (and is told) as Realtime.
-  typedRealtime: "b239f0110a5e-ok",
   // An item names the flag its work is behind now (a follow-up's): the brief, cut and cleanup use it.
   currentFlag: "a1003b6f6a71-ok",
   // Rigo's answer of Pass, Done or Close on the hub closes the items it names, like a card pass.

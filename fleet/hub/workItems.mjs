@@ -143,20 +143,14 @@ export const modeOf = (mode) => (WORK_MODES.includes(mode) ? mode : (OLD_MODES[m
 // Chat types that work the list with helpers (the repo page's roster types and Support,
 // as the web's chatRoleOf reads them); Project, Monitoring, plain and ticket chats are not.
 const TYPED_ROLES = ["frontend", "developer", "maintenance", "support"];
-let typedRealtime = false;
-/** The hub's flag, from hubFlags: a typed chat still stored as Hands-on works as Realtime. */
-export function setTypedRealtime(on) {
-  typedRealtime = on === true;
-}
-
 /**
  * The mode a chat works in, from its stored mode and its type (`work[threadId].role`). A
  * typed chat stored as Hands-on reads as Realtime; Later (paused) and untyped chats keep theirs.
- * Read, never written back, so turning the flag off restores the stored mode.
+ * Read, never written back.
  */
-export function chatMode(mode, role, on = typedRealtime) {
+export function chatMode(mode, role) {
   const stored = modeOf(mode);
-  return on && stored === "handson" && TYPED_ROLES.includes(role) ? "realtime" : stored;
+  return stored === "handson" && TYPED_ROLES.includes(role) ? "realtime" : stored;
 }
 const MAX_CHANGES = 8;
 const FLAG_NAME = /^[a-z0-9][a-z0-9-]{0,59}$/;

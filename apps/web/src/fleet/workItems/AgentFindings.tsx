@@ -1,10 +1,6 @@
 import { Linked } from "./LinkedText";
 import type { AgentFinding, FindingState } from "./workItems";
 
-/** The Agent asks row's line about them. */
-export const findingsLine = (findings: ReadonlyArray<AgentFinding>): string =>
-  `${findings.length} finding${findings.length === 1 ? "" : "s"} with the agent`;
-
 /** The same count, saying whose findings they are and what happens to them. */
 export const auditLine = (findings: ReadonlyArray<AgentFinding>): string =>
   `${findings.length} audit finding${findings.length === 1 ? "" : "s"} to fix`;

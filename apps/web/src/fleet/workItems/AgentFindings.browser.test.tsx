@@ -5,7 +5,6 @@ import { page } from "vite-plus/test/browser";
 import "../../index.css";
 
 import { render } from "../../../test/render";
-import { ONE_COUNT_FLAG } from "../yourTurn/oneCountFlag";
 import { WorkItemsPanel } from "./WorkItemsPanel";
 
 // Release flags this list reads: off unless a test turns one on.
@@ -28,12 +27,7 @@ const finding = (id: string, claim: string, more: Record<string, unknown> = {}) 
   ...more,
 });
 
-it.each([
-  { flag: false, opens: "3 findings with the agent" },
-  // With one count the Me row is "Asks from this chat"; its findings open from their own chip.
-  { flag: true, opens: "3 audit findings to fix" },
-])("shows a chat's auditor findings as the agent's (one count $flag)", async ({ flag, opens }) => {
-  if (flag) flags.add(ONE_COUNT_FLAG);
+it("shows a chat's auditor findings as the agent's", async () => {
   const findings = [
     finding("f1", "Said #12 is live; production runs an older build"),
     finding("f2", "Said the card was posted; the item has none", {
@@ -73,7 +67,8 @@ it.each([
       item={null}
     />,
   );
-  await screen.getByText(opens).click();
+  // The Me row is "Asks from this chat"; its findings open from their own chip.
+  await screen.getByText("3 audit findings to fix").click();
   await expect.element(screen.getByText("Nothing waiting on you here.")).toBeVisible();
   await expect.element(screen.getByText("Said #12 is live", { exact: false })).toBeVisible();
   await expect.element(screen.getByText("Posted the card on #14")).toBeVisible();

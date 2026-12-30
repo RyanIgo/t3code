@@ -2,9 +2,6 @@ import { chatHref } from "../fleetLinks";
 import { installing, type Updates } from "../machines/machineUpdates";
 import { type ItemsMeta, openDeploy, releaseLabel, timeAgo } from "./workItems";
 
-/** Deploys is the one release screen, reached from every chat, the Repo page and Your turn. */
-export const RELEASE_SCREEN_FLAG = "525dabdd1d64-ok";
-
 type ReleaseMeta = Pick<ItemsMeta, "deploys" | "batches"> & Partial<Pick<ItemsMeta, "nextRelease">>;
 
 /** A chat's Deploys screen: its Work Items opened on Deploys (the hub's page with no machine). */

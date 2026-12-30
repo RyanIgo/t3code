@@ -13,8 +13,6 @@ import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { cn } from "~/lib/utils";
 
-import { useReleaseFlag } from "../releaseFlags";
-import { ONE_COUNT_FLAG } from "../yourTurn/oneCountFlag";
 import { type PinnedThreadRef, usePinnedChats } from "./pinnedChats";
 import { pinContext } from "./sidebarViews.logic";
 import { fleetChatOf, useHubSidebar } from "./fleetSidebarData";
@@ -39,8 +37,6 @@ export function SidebarViewSwitch(props: {
   readonly needsCount: number;
   readonly className?: string;
 }) {
-  // The tab is named for the list it shows.
-  const named = useReleaseFlag(ONE_COUNT_FLAG);
   return (
     <div
       role="tablist"
@@ -61,7 +57,7 @@ export function SidebarViewSwitch(props: {
               : "text-muted-foreground hover:text-foreground",
           )}
         >
-          {named && view.id === "needs" ? "Your turn" : view.label}
+          {view.id === "needs" ? "Your turn" : view.label}
           {view.id === "needs" && props.needsCount > 0 ? (
             <span className="rounded-full bg-warning/20 px-1.5 text-3xs leading-4 font-semibold text-warning-foreground in-data-[fleet-touch]:text-2xs in-data-[fleet-touch]:leading-5">
               {props.needsCount}

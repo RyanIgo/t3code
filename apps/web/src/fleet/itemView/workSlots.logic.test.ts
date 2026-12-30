@@ -136,7 +136,7 @@ describe("milestoneRows", () => {
       { number: 240, title: "M12e Phone: filters wrap" },
       { number: 244, title: "M12a Work Items list and item" },
     ];
-    expect(milestoneRows(found, titles, true).map((row) => row.label)).toEqual([
+    expect(milestoneRows(found, titles).map((row) => row.label)).toEqual([
       "M4",
       "M5",
       "M6",
@@ -144,17 +144,6 @@ describe("milestoneRows", () => {
       "M10",
       "M12a",
       "M12e",
-      null,
-    ]);
-    // Without the flag the plan's order and labels stand.
-    expect(milestoneRows(found, titles).map((row) => row.label)).toEqual([
-      "M4",
-      "M6",
-      "M5",
-      null,
-      "M10",
-      null,
-      "M7",
       null,
     ]);
   });

@@ -10,7 +10,6 @@ describe("phoneTab", () => {
     // #95: a repo page's own address, not a chat (it has two parts too).
     expect(phoneTab("/repos/cfe-drawings")).toBe("repos");
     expect(phoneTab("/repos/cfe-drawings/tickets/k1")).toBe("repos");
-    expect(phoneTab("/hub/items")).toBe("chat");
     // A hub page (/a/<id>) is not a chat.
     expect(phoneTab("/a/0123abcd")).toBeNull();
     expect(phoneTab("/hub/machines")).toBeNull();
@@ -22,11 +21,11 @@ describe("phoneTab", () => {
     expect(phoneTab("/linked/via/env-1/thread-1")).toBe("chat");
   });
 
-  it("#240: with the Items tab, Work Items light Items and Chats stays Chats", () => {
-    expect(phoneTab("/hub/items", true)).toBe("items");
-    expect(phoneTab("/hub/chats", true)).toBe("chat");
-    expect(phoneTab("/env-1/thread-1", true)).toBe("chat");
-    expect(phoneTab("/hub/overview", true)).toBe("now");
+  it("#240: Work Items light Items and Chats stays Chats", () => {
+    expect(phoneTab("/hub/items")).toBe("items");
+    expect(phoneTab("/hub/chats")).toBe("chat");
+    expect(phoneTab("/env-1/thread-1")).toBe("chat");
+    expect(phoneTab("/hub/overview")).toBe("now");
   });
 });
 

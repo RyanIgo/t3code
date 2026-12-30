@@ -47,7 +47,6 @@ import {
   CARD_STATUS,
   type CardInput,
   type CardStatus,
-  cardStatus,
   cardSummary,
   lastActive,
   summaryStatus,
@@ -55,13 +54,7 @@ import {
 import { agentGlance } from "./repoGlance.logic";
 import { WordChips } from "../needs/OneList";
 import { asksIn, groupPart, type ListGroup, type ListRepo } from "../needs/oneList.logic";
-import {
-  AGENT_STATUS_WORD,
-  type AgentStatus,
-  agentStatus,
-  ONE_AGENT_STATUS_FLAG,
-} from "../agentStatus";
-import { useReleaseFlag } from "../releaseFlags";
+import { AGENT_STATUS_WORD, type AgentStatus, agentStatus } from "../agentStatus";
 
 export interface ChatData {
   readonly items: ReadonlyArray<WorkItem>;
@@ -159,7 +152,6 @@ function agentCard(
   data: ReadonlyMap<string, ChatData>,
   now: Date,
   list: ListRepo | null,
-  oneStatus: boolean,
 ) {
   const key = `agent:${agent.role}`;
   const { part, listed } = listedOf(list, key);
@@ -177,10 +169,8 @@ function agentCard(
     glance,
     ...(listed ? { listed } : {}),
   };
-  const one = oneStatus ? agentStatus(chat, listed ? listed.asks : null) : null;
-  const status = one
-    ? summaryStatus(one, listed?.tests ?? glance?.counts.test ?? 0)
-    : cardStatus(input);
+  const one = agentStatus(chat, listed ? listed.asks : null);
+  const status = summaryStatus(one, listed?.tests ?? glance?.counts.test ?? 0);
   return {
     key,
     waiting: part,
@@ -205,7 +195,6 @@ function ticketCard(
   data: ReadonlyMap<string, ChatData>,
   now: Date,
   list: ListRepo | null,
-  oneStatus: boolean,
 ) {
   const { part, listed } = listedOf(list, `ticket:${ticket.id}`);
   const facts = ticket.agent ? chatFacts(page, ticket.agent) : null;
@@ -222,10 +211,8 @@ function ticketCard(
     glance,
     ...(listed ? { listed } : {}),
   };
-  const one = oneStatus ? agentStatus(facts, listed ? listed.asks : null) : null;
-  const status = one
-    ? summaryStatus(one, listed?.tests ?? glance?.counts.test ?? 0)
-    : cardStatus(input);
+  const one = agentStatus(facts, listed ? listed.asks : null);
+  const status = summaryStatus(one, listed?.tests ?? glance?.counts.test ?? 0);
   const said = cardSummary(input, status);
   return {
     key: `ticket:${ticket.id}`,
@@ -265,13 +252,12 @@ export function RepoCards(props: {
 }) {
   const { page, data, list } = props;
   const now = new Date(props.nowMs);
-  const oneStatus = useReleaseFlag(ONE_AGENT_STATUS_FLAG);
   const [ticketId, setTicket] = useRepoTicket();
   const [agentKey, setAgentKey] = useState<string | null>(null);
   const [all, setAll] = useState(false);
-  const agents = page.roster.map((agent) => agentCard(page, agent, data, now, list, oneStatus));
+  const agents = page.roster.map((agent) => agentCard(page, agent, data, now, list));
   const open = page.tickets.filter((ticket) => ticket.state !== "closed");
-  const tickets = open.map((ticket) => ticketCard(page, ticket, data, now, list, oneStatus));
+  const tickets = open.map((ticket) => ticketCard(page, ticket, data, now, list));
   const closed = page.tickets.length - open.length;
   const addressed =
     ticketId && ticketId !== ALL_TICKETS
@@ -279,7 +265,7 @@ export function RepoCards(props: {
       : undefined;
   const preview =
     agents.find((card) => card.key === agentKey) ??
-    (addressed ? ticketCard(page, addressed, data, now, list, oneStatus) : null);
+    (addressed ? ticketCard(page, addressed, data, now, list) : null);
   const openCard = (card: Card) => {
     if (card.ticket) setTicket(card.ticket.id);
     else setAgentKey(card.key);

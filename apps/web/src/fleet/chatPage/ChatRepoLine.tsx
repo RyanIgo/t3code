@@ -12,18 +12,13 @@ import { isChatPopup } from "../chatPopup/chatPopupMode";
 import { ChatRoleLine } from "../chatRole/ChatRoleSelect";
 import { useItemHref, useOpenItem } from "../desktopHome/desktopParts";
 import { linkClick } from "../fleetLinks";
-import { NeedsAlert } from "../needs/NeedsColumn";
-import { needsOfChat, useNeeds } from "../needs/needsData";
 import { useRepoPage } from "../phoneRepos/phoneReposData";
 import { RepoSwitcher } from "../repoSwitch/RepoSwitcher";
 import { useFleetChat } from "../sidebar/fleetSidebarData";
 import { useRepoLinks } from "../useRepoLinks";
 import { chatItemCounts } from "../workItems/workItems";
 import { useWorkItems } from "../workItems/workItemsStore";
-import { useScreenNow } from "../useScreenNow";
-import { useReleaseFlag } from "../releaseFlags";
 import { ChatTurnCount } from "../yourTurn/YourTurnDrawer";
-import { ONE_COUNT_FLAG } from "../yourTurn/oneCountFlag";
 
 /**
  * Fleet fork (#59): the line under a repo chat's top bar, in place of T3's chat list: the repo
@@ -58,14 +53,9 @@ function RepoLine(props: {
 }) {
   const openItem = useOpenItem();
   const itemLink = useItemHref();
-  const now = useScreenNow();
   const { items, loaded } = useWorkItems(props.threadId);
   const counts = chatItemCounts(items);
-  const raised = needsOfChat(useNeeds(), props.threadId);
-  const raisedCount = raised.needs.length + (raised.reminders?.length ?? 0);
   const links = useRepoLinks();
-  // One count: this chat's part of Your turn, in place of its Needs you and items' "for you".
-  const oneCount = useReleaseFlag(ONE_COUNT_FLAG);
   const openRepo = (app: string) => links.open(app);
   // #60: another repo opens its chat for this chat's agent role, else that repo's page.
   const page = useRepoPage(props.app);
@@ -117,21 +107,10 @@ function RepoLine(props: {
           {counts.open === 0
             ? "No open Work Items"
             : `${counts.open} open Work Item${counts.open === 1 ? "" : "s"}`}
-          {counts.needsYou > 0 && !oneCount ? (
-            <span className="ms-0.5 rounded-full bg-warning/15 px-1.5 text-2xs leading-4 font-semibold text-warning">
-              {counts.needsYou} for you
-            </span>
-          ) : null}
         </a>
       ) : null}
       <span className="flex-1" />
-      {oneCount ? (
-        <ChatTurnCount threadId={props.threadId} />
-      ) : raisedCount > 0 ? (
-        <span className="shrink-0">
-          <NeedsAlert now={now} threadId={props.threadId} />
-        </span>
-      ) : null}
+      <ChatTurnCount threadId={props.threadId} />
     </div>
   );
 }

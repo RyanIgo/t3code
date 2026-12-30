@@ -165,21 +165,6 @@ function listQuestion(part: ListGroup | null): {
   };
 }
 
-/** With the one list, only its entries put a card on Rigo; a chat saying it waits doesn't. */
-const listStateOf = (reported: string | null | undefined, asks: number): PanelCardState => {
-  if (asks > 0) return "you";
-  if (reported === "working") return "working";
-  if (reported === null || reported === undefined) return "none";
-  return "idle";
-};
-
-const stateOf = (reported: string | null | undefined, needsYou: boolean): PanelCardState => {
-  if (needsYou || reported === "waiting" || reported === "you") return "you";
-  if (reported === "working") return "working";
-  if (reported === null || reported === undefined) return "none";
-  return "idle";
-};
-
 const panelState = (status: ReturnType<typeof agentStatus>): PanelCardState =>
   status === "stopped" ? "none" : status;
 
@@ -201,8 +186,6 @@ export function repoAgentCards(
   nowMs: number,
   /** The repo's part of the one waiting-on-you list; with it, only that list counts. */
   list: ListRepo | null = null,
-  /** An agent card's state by the one agent status rule (a run going counts as Working). */
-  oneStatus = false,
 ): ReadonlyArray<PanelCard> {
   const chats = homeChatsById(itemsHome);
   const partOf = (key: string) => (list ? groupPart(list, key) : null);
@@ -238,13 +221,8 @@ export function repoAgentCards(
       },
       threadId: chat?.threadId ?? null,
       environmentId: chat?.environmentId ?? null,
-      state: oneStatus
-        ? panelState(agentStatus(chat, list ? asked.count : question ? 1 : 0))
-        : list
-          ? listStateOf(chat?.state, asked.count)
-          : chat
-            ? stateOf(chat.state, question !== null)
-            : "none",
+      // The one agent status rule: a run going counts as Working.
+      state: panelState(agentStatus(chat, list ? asked.count : question ? 1 : 0)),
       lastAt: newestTime(chat?.activeAt, items?.activeAt, items?.lastAt),
       question,
       moreQuestions: Math.max(0, asked.count - (ask ? 0 : 1)),

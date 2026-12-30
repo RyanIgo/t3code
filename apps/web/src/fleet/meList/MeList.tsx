@@ -16,8 +16,6 @@ import { backAt, splitAsk } from "../phoneNeeds/phoneNeedsData";
 import { shortLinks, type UrgentRow } from "../phoneNow/phoneNowData";
 import { failToast, useOpenChat } from "../phoneNow/phoneParts";
 import { usePhoneFixes } from "../phoneTabs/phoneFixes";
-import { PHONE_ITEMS_TAB_FLAG } from "../phoneTabs/phoneTabs";
-import { useReleaseFlag } from "../releaseFlags";
 import { useScreenNow } from "../useScreenNow";
 import { useRepoLinks } from "../useRepoLinks";
 import { type CardOpeners, EntryCard } from "./EntryCard";
@@ -26,7 +24,6 @@ import type { MeCard, MeView } from "./meList.logic";
 import { useMeView } from "./useMeView";
 import { YourTurnList } from "./YourTurn";
 import { useWaitingCount } from "./waitingCount";
-import { ONE_COUNT_FLAG } from "../yourTurn/oneCountFlag";
 
 /**
  * A line that stays at the top of the scrolling list while its cards go by. It takes the panel's
@@ -141,13 +138,10 @@ function MeHead(props: {
   const { view, computer } = props;
   // Filter chips a thumb can hit: 44px tall, 8px apart.
   const touch = usePhoneFixes() && !computer;
-  // On the phone the chips wrap, so the last one is never cut off at the edge.
-  const wrapChips = useReleaseFlag(PHONE_ITEMS_TAB_FLAG);
   const { filter } = view;
   const everything = props.total;
   const { chipSketches } = props;
   const pick = (chat: string | null) => setMeFilter({ ...filter, chat });
-  const hideEmpty = useReleaseFlag(ONE_COUNT_FLAG);
   return (
     <>
       <h2
@@ -182,14 +176,15 @@ function MeHead(props: {
         aria-label="What to do"
         className={cn(
           "flex",
-          computer || wrapChips ? "flex-wrap gap-1.5 ipad:gap-2" : "overflow-x-auto pb-0.5",
+          // On the phone too the chips wrap, so the last one is never cut off at the edge.
+          "flex-wrap gap-1.5 ipad:gap-2",
           touch ? "gap-2 overscroll-x-contain" : !computer && "gap-1.5",
         )}
       >
         {[{ word: null, n: view.total }, ...view.words].map(({ word, n: cardCount }) => {
           const n = word === null || word === "test" ? cardCount + chipSketches : cardCount;
           // A kind with nothing waiting takes no chip, unless it is the one picked.
-          if (hideEmpty && word !== null && n === 0 && filter.word !== word) return null;
+          if (word !== null && n === 0 && filter.word !== word) return null;
           return (
             <button
               key={word ?? "all"}

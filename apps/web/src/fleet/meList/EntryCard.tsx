@@ -47,9 +47,7 @@ import { canSnooze, isLong, laterChoices, type MeCard } from "./meList.logic";
 import { phoneCardActions } from "./phoneCard.logic";
 import { CardMoreButton, TypeAnswerButton } from "./PhoneCardParts";
 import { StepList } from "./StepList";
-import { useReleaseFlag } from "../releaseFlags";
 import { TipButton } from "../TipButton";
-import { ONE_COUNT_FLAG } from "../yourTurn/oneCountFlag";
 import { reviewLine } from "./yourTurn.logic";
 
 /** Where a card's links go; null where the card is already there (a chat's own Agent asks). */
@@ -148,9 +146,6 @@ const ICON = {
   className: "ipad:size-11",
 } as const;
 
-const LINK =
-  "cursor-pointer underline underline-offset-2 hover:text-foreground ipad:inline-flex ipad:min-h-11 ipad:items-center ipad:rounded-md ipad:border ipad:bg-card ipad:px-3 ipad:text-sm ipad:text-foreground ipad:no-underline";
-
 /**
  * Fleet fork: one thing waiting on Rigo, the same card on the phone, in the computer's Me list and
  * in a chat's Agent asks: what to do, why, its steps, the choices to press or an answer in words,
@@ -176,8 +171,6 @@ export function EntryCard(props: {
   const [skipped, setSkipped] = useState(false);
   const [more, setMore] = useState(false);
   const [feedback, setFeedback] = useState(false);
-  // The card's links as icons with hover text, and "Answered elsewhere?" asked plainly.
-  const icons = useReleaseFlag(ONE_COUNT_FLAG);
   const cardRef = useRef<HTMLElement>(null);
   const active = props.active === true;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the list (the DOM's) to the card J / K moved to
@@ -311,7 +304,7 @@ export function EntryCard(props: {
               disabled={busy}
               onClick={settle}
             >
-              {icons ? "Yes, clear it" : "Already answered"}
+              Yes, clear it
             </Button>
           ) : null}
         </span>
@@ -485,7 +478,7 @@ export function EntryCard(props: {
             }}
           />
         </span>
-      ) : icons ? (
+      ) : (
         <span className="flex flex-wrap items-center gap-1 pt-0.5 text-muted-foreground ipad:gap-2">
           {openChat && !inChat ? (
             <TipButton {...ICON} label="Open the chat" onClick={() => openChat(card)}>
@@ -535,51 +528,6 @@ export function EntryCard(props: {
             <LaterButton target={later} computer={computer} busy={busy} />
           ) : null}
         </span>
-      ) : (
-        <span className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5 text-xs text-muted-foreground ipad:gap-2">
-          {openChat && !inChat ? (
-            <button type="button" className={LINK} onClick={() => openChat(card)}>
-              Open chat
-            </button>
-          ) : null}
-          {openItem ? (
-            <button type="button" className={LINK} onClick={() => openItem(card)}>
-              Open item
-            </button>
-          ) : null}
-          {source.kind === "hotfix" ? (
-            <button
-              type="button"
-              className={LINK}
-              onClick={() => openers.ticket(source.ticket.app, source.ticket.id)}
-            >
-              Open ticket
-            </button>
-          ) : null}
-          {openers.large && need && !inChat && isLong(ask.what, ask.why) ? (
-            <button type="button" className={LINK} onClick={() => openers.large?.(card)}>
-              Read it larger
-            </button>
-          ) : null}
-          {can.skip && sent === null ? (
-            <button type="button" disabled={busy} className={LINK} onClick={skip}>
-              Skip
-            </button>
-          ) : null}
-          {need && !inChat ? (
-            <button
-              type="button"
-              aria-expanded={more}
-              className={cn(LINK, "inline-flex items-center gap-0.5")}
-              onClick={() => setMore(!more)}
-            >
-              More <ChevronDownIcon aria-hidden className={cn("size-3", more && "rotate-180")} />
-            </button>
-          ) : null}
-          {later && sent === null ? (
-            <LaterButton target={later} computer={computer} busy={busy} />
-          ) : null}
-        </span>
       )}
       {more && need ? (
         <div className="flex flex-col gap-1.5 border-t pt-2 text-xs" data-card-more="">
@@ -624,7 +572,7 @@ export function EntryCard(props: {
                 disabled={busy}
                 onClick={settle}
               >
-                {icons ? "Answered elsewhere: clear it" : "Already answered"}
+                Answered elsewhere: clear it
               </Button>
             ) : null}
             {need.chatAsk !== undefined && sent === null ? (
