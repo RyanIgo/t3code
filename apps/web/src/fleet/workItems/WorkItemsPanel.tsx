@@ -586,6 +586,7 @@ function WorkItemsOnHub(props: {
                     change({ op: "release-withdraw", batch, reason: "moved to the next release" })
                   }
                   onOpenItem={(id) => setSelected(id)}
+                  onGoAhead={(item, answer) => change({ op: "block-answer", item, answer })}
                 />
               ) : selected === DEPLOYS_ID ? (
                 <DeploysView
@@ -616,6 +617,7 @@ function WorkItemsOnHub(props: {
                     )
                   }
                   onOpenItem={(id) => setSelected(id)}
+                  onGoAhead={(item, answer) => change({ op: "block-answer", item, answer })}
                 />
               ) : active ? (
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">

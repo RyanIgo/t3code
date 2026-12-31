@@ -185,9 +185,11 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
       // Waiting and Parked fold away with their reason (#7); what was raised before waits too.
       if (!raised || raised.answeredAt || item.stashed || HOLD_STATUSES.includes(item.status))
         continue;
-      // a Done item needs nothing more, and an approval echoing a batch is the batch's.
-      if (clean && (item.status === "done" || echoesBatch(raised, state))) continue;
-      if (rules && item.status === "done") continue;
+      // a Done item needs nothing more, and an approval echoing a batch is the batch's; a deploy
+      // stopped on its go-ahead still does wherever its item stands.
+      const done = item.status === "done" && !(options.holdsAlways && isDeployHold(raised));
+      if (clean && (done || echoesBatch(raised, state))) continue;
+      if (rules && done) continue;
       // #74: a helper's question waits on its dev thread until escalated.
       if (withDevThread(raised)) continue;
       // A post-release ask waits, unseen, until its item's deploy is live.
