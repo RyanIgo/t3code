@@ -23,8 +23,6 @@ export const HUB_FLAG_IDS = {
   askContextRules: "77167126df2c_rules",
   // desk workdoc publishes a Front-end or Maintenance agent's working doc.
   workDocs: "e106fbc389f2-ok",
-  // Living docs read and saved in Postgres (docStore.mjs), files moved in once; off = files.
-  livingDocsPg: "ba95651c63a3-ok",
   // Rigo edits a living doc in place and comments on its words; agents only suggest.
   docEditing: "dc8b3997f2c0-ok",
   // A deploy's go-ahead lists on Needs you whatever its item's status (a Done item's too).

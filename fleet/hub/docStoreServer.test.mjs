@@ -1,6 +1,6 @@
-// Living docs through the real hub with the flag on: a preview keeps them in its own PGlite. The doc
-// files move in at start with their ids and versions, edits save to the database (never the files),
-// a restart keeps them, and with the flag off the hub reads the files as before.
+// Living docs through the real hub: a preview keeps them in its own PGlite. The doc files move in
+// at start with their ids and versions, edits save to the database (never the files), and a
+// restart keeps them.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";
@@ -15,7 +15,6 @@ const pgliteThere = await import("@electric-sql/pglite").then(
   () => true,
   () => false,
 );
-const FLAG = "HUB_FLAG_ba95651c63a3-ok";
 const HEADERS = { "content-type": "application/json", "tailscale-user-login": "rigo@example.com" };
 const ID = "c0ffee000235";
 
@@ -30,7 +29,7 @@ const freePort = () =>
   });
 
 let running = null;
-async function startHub(data, flag) {
+async function startHub(data) {
   const port = await freePort();
   const child = NodeChildProcess.spawn(
     process.execPath,
@@ -41,7 +40,6 @@ async function startHub(data, flag) {
         HUB_ENV: "preview",
         HUB_STORE: "sqlite",
         HUB_DATABASE_URL: "",
-        [FLAG]: flag,
         // Doc editing has its own tests (docNotesServer.test.mjs): here agents edit directly.
         "HUB_FLAG_dc8b3997f2c0-ok": "off",
         HUB_PORT: String(port),
@@ -88,7 +86,7 @@ async function startHub(data, flag) {
 
 const post = (body) => ({ method: "POST", body: JSON.stringify(body) });
 
-describe.skipIf(!pgliteThere)("living docs in the database (flag on, preview PGlite)", () => {
+describe.skipIf(!pgliteThere)("living docs in the database (preview PGlite)", () => {
   let data;
   let hub;
   const at = "2026-12-29T09:00:00.000Z";
@@ -115,7 +113,7 @@ describe.skipIf(!pgliteThere)("living docs in the database (flag on, preview PGl
     doc.versions = [versionSummary(record)];
     NodeFS.writeFileSync(NodePath.join(dir, `${ID}.json`), JSON.stringify(doc));
     NodeFS.writeFileSync(NodePath.join(dir, `${ID}-versions`, "1.json"), JSON.stringify(record));
-    hub = await startHub(data, "on");
+    hub = await startHub(data);
   });
   afterAll(async () => {
     if (running && running.child.exitCode === null) await running.stop();
@@ -157,16 +155,9 @@ describe.skipIf(!pgliteThere)("living docs in the database (flag on, preview PGl
 
   it("keeps everything across a restart", async () => {
     await hub.stop();
-    hub = await startHub(data, "on");
+    hub = await startHub(data);
     const doc = await hub.json(`/fleet/artifacts/${ID}`);
     expect(doc.body.version).toBe(3);
     expect(doc.body.versions.map((v) => v.change)).toEqual(["published", "tab", "restored"]);
-  });
-
-  it("reads the files as before with the flag off", async () => {
-    await hub.stop();
-    hub = await startHub(data, "off");
-    const doc = await hub.json(`/fleet/artifacts/${ID}`);
-    expect(doc.body.version).toBe(1);
   });
 });

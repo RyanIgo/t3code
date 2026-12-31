@@ -37,7 +37,6 @@ async function startHub(data, editing) {
         HUB_ENV: "preview",
         HUB_STORE: "sqlite",
         HUB_DATABASE_URL: "",
-        "HUB_FLAG_ba95651c63a3-ok": "on",
         "HUB_FLAG_dc8b3997f2c0-ok": editing,
         HUB_DOC_EDIT_SESSION_MS: "200",
         HUB_PORT: String(port),

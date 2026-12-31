@@ -5081,36 +5081,34 @@ history = historyStore(
     ? await sqliteHistory(NodePath.join(DATA_ROOT, "history.sqlite"))
     : postgresHistory(() => historyPool),
 );
-// Living docs (docStore.mjs): with the flag on, in the hub's database, or on a preview in its own
-// PGlite in its data folder (never the real database). The doc files move in once and stay as they
-// were, the store the hub falls back to with the flag off.
-if (HUB_FLAGS.livingDocsPg) {
-  const docStore = await import("./docStore.mjs");
-  try {
-    const db =
-      HUB_ENVIRONMENT === "preview"
-        ? docStore.pgliteDb(
-            await docStore.openPglite({
-              dataDir: NodePath.join(DATA_ROOT, "docs-pglite"),
-              module: process.env.HUB_PGLITE || undefined,
-            }),
-          )
-        : historyPool
-          ? docStore.poolDb(historyPool)
-          : null;
-    if (!db) log("living docs stay files: no database");
-    else if (!(await docStore.docTablesThere(db)))
-      log("living docs stay files: the doc tables aren't there (migrate.mjs up)");
-    else {
-      await docStore.importDocFiles({ dir: ARTIFACT_DIR, db, log });
-      const store = docStore.pgDocStore({ db });
-      await store.load();
-      docs = store;
-      log("living docs store", { docs: store.ids.size });
-    }
-  } catch (error) {
-    log("living docs stay files: the database didn't open", { error: String(error) });
+// Living docs (docStore.mjs): in the hub's database, or on a preview in its own PGlite in its data
+// folder (never the real database). The doc files moved in once and stay as they were, the store
+// the hub falls back to when there's no database.
+const docStore = await import("./docStore.mjs");
+try {
+  const db =
+    HUB_ENVIRONMENT === "preview"
+      ? docStore.pgliteDb(
+          await docStore.openPglite({
+            dataDir: NodePath.join(DATA_ROOT, "docs-pglite"),
+            module: process.env.HUB_PGLITE || undefined,
+          }),
+        )
+      : historyPool
+        ? docStore.poolDb(historyPool)
+        : null;
+  if (!db) log("living docs stay files: no database");
+  else if (!(await docStore.docTablesThere(db)))
+    log("living docs stay files: the doc tables aren't there (migrate.mjs up)");
+  else {
+    await docStore.importDocFiles({ dir: ARTIFACT_DIR, db, log });
+    const store = docStore.pgDocStore({ db });
+    await store.load();
+    docs = store;
+    log("living docs store", { docs: store.ids.size });
   }
+} catch (error) {
+  log("living docs stay files: the database didn't open", { error: String(error) });
 }
 const collector = historyCollector({
   store: history,
