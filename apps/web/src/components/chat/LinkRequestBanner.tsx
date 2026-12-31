@@ -3,7 +3,6 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { LinkIcon } from "lucide-react";
 
-import { useReleaseFlag } from "../../fleet/releaseFlags";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
 import { LinkRequestActions } from "./LinkRequestCard";
@@ -18,8 +17,7 @@ export function useWaitingLinkRequestBannerItem(
 ): ComposerBannerStackItem | null {
   const gt = useGT();
   const messages = useMessages();
-  const enabled = useReleaseFlag("d7df04916a62-ok");
-  const item = enabled ? waitingLinkRequest(turnItems) : null;
+  const item = waitingLinkRequest(turnItems);
   if (item === null || environmentId == null) return null;
   // The agent's hint names a machine it gave only by id, such as "admins-Mac-mini".
   const target =

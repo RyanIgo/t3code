@@ -289,7 +289,7 @@ describe("entry rules: entries leave when the item is Done or parked", () => {
     state.items[0].status = "done";
     state.items[0].blocked = {
       kind: "approval",
-      text: "Go-ahead to deploy: PO close",
+      text: "Approve the PO close wording?",
       at,
       answeredAt: null,
       options: [],

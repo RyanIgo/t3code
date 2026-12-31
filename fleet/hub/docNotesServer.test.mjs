@@ -1,7 +1,6 @@
 // Doc editing through the real hub (a preview, its own PGlite): Rigo's page edits save directly and reach
 // the doc's chat once per editing session; comments, replies, resolve and reopen; an agent's write
-// over his words becomes a suggestion he accepts (a new version) or turns down; the page carries
-// the editor only with the flag on.
+// over his words becomes a suggestion he accepts (a new version) or turns down.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";
@@ -26,7 +25,7 @@ const freePort = () =>
     });
   });
 
-async function startHub(data, editing) {
+async function startHub(data) {
   const port = await freePort();
   const child = NodeChildProcess.spawn(
     process.execPath,
@@ -37,7 +36,6 @@ async function startHub(data, editing) {
         HUB_ENV: "preview",
         HUB_STORE: "sqlite",
         HUB_DATABASE_URL: "",
-        "HUB_FLAG_dc8b3997f2c0-ok": editing,
         HUB_DOC_EDIT_SESSION_MS: "200",
         HUB_PORT: String(port),
         HUB_CONNECTOR_PORT: String(await freePort()),
@@ -90,7 +88,7 @@ describe.skipIf(!pgliteThere)("editing and commenting on a living doc (#249)", (
   let id;
   beforeAll(async () => {
     data = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "hub-249-"));
-    hub = await startHub(data, "on");
+    hub = await startHub(data);
     const made = await hub.json(
       "/fleet/artifacts",
       post({
@@ -289,18 +287,5 @@ describe.skipIf(!pgliteThere)("editing and commenting on a living doc (#249)", (
     expect(declined.body.status).toBe("declined");
     const doc = await hub.json(`/fleet/artifacts/${id}`);
     expect(doc.body.version).toBe(5);
-  });
-
-  it("with the flag off: no editor, no comment routes, agents write as before", async () => {
-    await hub.stop();
-    hub = await startHub(data, "off");
-    const page = await hub.json(`/a/${id}?plain`);
-    expect(page.body).toContain('"editing":false');
-    expect((await hub.json(`/fleet/artifacts/${id}/comments`)).status).toBe(405);
-    const direct = await hub.json(
-      `/fleet/artifacts/${id}/tabs/plan`,
-      post({ html: "<p>Agent wrote it.</p>", author: "Dev thread" }),
-    );
-    expect(direct.body).toEqual({ id, version: 6 });
   });
 });

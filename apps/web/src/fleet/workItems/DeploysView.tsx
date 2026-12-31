@@ -27,7 +27,7 @@ import { useReleaseFlag } from "../releaseFlags";
 import { Tip } from "../TipButton";
 import { deployButtons, type DeployButtons } from "./deployButton";
 import { readyToRelease } from "./liveState";
-import { GO_AHEAD_FLAG, GoAheadBar, openGoAhead } from "./GoAhead";
+import { GoAheadBar, openGoAhead } from "./GoAhead";
 
 /** The list's id for the Deploys entry, so it can be selected like an item. */
 export const DEPLOYS_ID = "deploys";
@@ -417,10 +417,7 @@ export function DeploysView(props: {
   const waiting = readyToRelease(props.items, { releaseReady: props.releaseReady ?? null });
   // The hub's own flag too: a hub without it refuses a press while a deploy runs.
   const nextOn = useReleaseFlag(DEPLOY_NEXT_FLAG) && props.deployNext;
-  const goAhead =
-    useReleaseFlag(GO_AHEAD_FLAG) && props.onGoAhead && open
-      ? openGoAhead(open, props.items)
-      : null;
+  const goAhead = props.onGoAhead && open ? openGoAhead(open, props.items) : null;
   const buttons = deployButtons({
     deploys: props.deploys,
     gate: props.gate,

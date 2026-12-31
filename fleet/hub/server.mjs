@@ -1033,7 +1033,7 @@ async function handleArtifacts(pathname, req, res, login, owner) {
     const body =
       artifact.kind === "doc"
         ? docPage(artifact, ARTIFACT_ASSETS.themeHead, {
-            editing: HUB_FLAGS.docEditing && docs?.has(artifact.id) === true,
+            editing: docs?.has(artifact.id) === true,
           })
         : artifactPage(artifact);
     res.writeHead(200, {
@@ -1301,7 +1301,7 @@ async function publishDoc(id, create, body, title, reply, login) {
       updatedAt: at,
     };
     const suggested = [];
-    if (existing && HUB_FLAGS.docEditing && docs?.has(id)) {
+    if (existing && docs?.has(id)) {
       const kept = keepWrittenTabs(existing, doc.tabs);
       doc.tabs = kept.tabs;
       const author = cleanAuthor(body.author);
@@ -1347,7 +1347,7 @@ async function handleDocRoutes(pathname, req, res, reply, login, owner) {
   );
   if (!route) return false;
   const [, id, action, sub] = route;
-  if ((action === "comments" || action === "suggestions") && HUB_FLAGS.docEditing)
+  if (action === "comments" || action === "suggestions")
     return handleDocNotes(id, action, sub, req, reply, login, owner);
   if (action === "events" && req.method === "GET" && !sub) {
     const doc = await readArtifact(id);
@@ -1399,7 +1399,7 @@ async function handleDocRoutes(pathname, req, res, reply, login, owner) {
           body: { id, version: doc.version, unchanged: true },
         };
       const person = body?.editor === "page";
-      const editing = HUB_FLAGS.docEditing && docs?.has(id) === true;
+      const editing = docs?.has(id) === true;
       if (editing && !person && current && writtenOver(current, body.html)) {
         const suggestion = await addTabSuggestion(doc, current, body.html, {
           by: login,
@@ -3436,7 +3436,6 @@ function needsOptions(doc) {
     stuckWaiting: true,
     waiting: waitingChats(doc),
     clean: true,
-    holdsAlways: HUB_FLAGS.holdsAlways,
     tickets: Object.values(doc.tickets ?? {}),
     parentOf: (threadId) =>
       parentChat(threadId, { workItems: doc.workItems, threads, work: doc.work }),

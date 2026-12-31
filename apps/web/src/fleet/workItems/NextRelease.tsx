@@ -21,8 +21,7 @@ import {
   timeAgo,
   type WorkItem,
 } from "./workItems";
-import { useReleaseFlag } from "../releaseFlags";
-import { GO_AHEAD_FLAG, GoAheadBar, openGoAhead } from "./GoAhead";
+import { GoAheadBar, openGoAhead } from "./GoAhead";
 
 /** What a press sends: the number and items on screen, so the hub can refuse a list that changed. */
 export interface ReleasePress {
@@ -233,7 +232,7 @@ export function NextReleaseView(props: {
 }) {
   const { next, deploys, batches } = props;
   const [busy, setBusy] = useState(false);
-  const goAheadOn = useReleaseFlag(GO_AHEAD_FLAG) && props.onGoAhead !== undefined;
+  const goAheadOn = props.onGoAhead !== undefined;
   const [anyway, setAnyway] = useState(false);
   const byNumber = new Map(props.items.map((item) => [item.number, item]));
   const titleOf = (n: number) => `#${n} ${byNumber.get(n)?.title ?? ""}`.trim();

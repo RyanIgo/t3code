@@ -25,7 +25,6 @@ import { postHub } from "../hubPost";
 import { failToast, useOpenChat } from "../phoneNow/phoneParts";
 import { type HomeRepo, refreshHubHome } from "../phoneRepos/phoneReposData";
 import { timeAgo } from "../workItems/workItems";
-import { useReleaseFlag } from "../releaseFlags";
 import {
   agentHeading,
   agentWork,
@@ -293,11 +292,10 @@ function AgentCard(props: {
   const heading = titled ? agentHeading(titled) : card.title;
   const setter = titled ? titleSetter(titled, card.threadId) : null;
   // "building" only for items a working helper is on; the rest are "with the agent".
-  const split = useReleaseFlag("cb1825a18440-ok");
-  const work = split ? agentWork(card) : null;
-  const stages = stagesLine(card.stages, work ?? undefined);
-  const building = titlesLine(work ? work.buildingTitles : card.inWork);
-  const withAgent = work ? titlesLine(work.withAgentTitles) : null;
+  const work = agentWork(card);
+  const stages = stagesLine(card.stages, work);
+  const building = titlesLine(work.buildingTitles);
+  const withAgent = titlesLine(work.withAgentTitles);
   const testing = titlesLine(card.inTest);
   const when = card.lastAt ? timeAgo(card.lastAt, props.now) : null;
   const open = () => {

@@ -187,7 +187,7 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
         continue;
       // a Done item needs nothing more, and an approval echoing a batch is the batch's; a deploy
       // stopped on its go-ahead still does wherever its item stands.
-      const done = item.status === "done" && !(options.holdsAlways && isDeployHold(raised));
+      const done = item.status === "done" && !isDeployHold(raised);
       if (clean && (done || echoesBatch(raised, state))) continue;
       if (rules && done) continue;
       // #74: a helper's question waits on its dev thread until escalated.

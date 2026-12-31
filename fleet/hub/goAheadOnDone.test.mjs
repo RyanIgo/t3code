@@ -49,19 +49,11 @@ describe("a deploy stopped on Rigo's go-ahead", () => {
   it("lists on Needs you with Approve and Decline even when its item is Done", () => {
     const state = heldOnDoneItem();
     expect(state.items[0].status).toBe("done");
-    const { needs } = needsList({ dev: state }, new Map(), now, new Map(), [], {
-      ...options,
-      holdsAlways: true,
-    });
+    const { needs } = needsList({ dev: state }, new Map(), now, new Map(), [], options);
     const hold = needs.find((need) => need.item?.number === 1);
     expect(hold?.text).toMatch(/^Go-ahead to deploy: Release 111/);
     expect(hold?.options).toEqual(["Approve", "Decline"]);
     expect(hold?.where).toBe("phone");
-  });
-
-  it("stays off with the flag off, as before", () => {
-    const { needs } = needsList({ dev: heldOnDoneItem() }, new Map(), now, new Map(), [], options);
-    expect(needs.some((need) => need.item?.number === 1)).toBe(false);
   });
 
   it("leaves once Rigo answers it", () => {
@@ -70,10 +62,7 @@ describe("a deploy stopped on Rigo's go-ahead", () => {
       { op: "block-answer", item: 1, answer: "Approve" },
       "2026-12-31T09:01:00Z",
     );
-    const { needs } = needsList({ dev: answered }, new Map(), now, new Map(), [], {
-      ...options,
-      holdsAlways: true,
-    });
+    const { needs } = needsList({ dev: answered }, new Map(), now, new Map(), [], options);
     expect(needs.some((need) => need.item?.number === 1)).toBe(false);
   });
 });

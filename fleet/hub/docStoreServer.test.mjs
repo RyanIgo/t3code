@@ -40,8 +40,6 @@ async function startHub(data) {
         HUB_ENV: "preview",
         HUB_STORE: "sqlite",
         HUB_DATABASE_URL: "",
-        // Doc editing has its own tests (docNotesServer.test.mjs): here agents edit directly.
-        "HUB_FLAG_dc8b3997f2c0-ok": "off",
         HUB_PORT: String(port),
         HUB_CONNECTOR_PORT: String(await freePort()),
         HUB_DATA: data,
@@ -131,7 +129,7 @@ describe.skipIf(!pgliteThere)("living docs in the database (preview PGlite)", ()
   it("saves a tab edit as a new version in the database, leaving the files as they were", async () => {
     const edited = await hub.json(
       `/fleet/artifacts/${ID}/tabs/charter`,
-      post({ html: "<p>Goal, in Postgres</p>", author: "M9 helper", baseVersion: 1 }),
+      post({ html: "<p>Goal, in Postgres</p>", baseVersion: 1, editor: "page" }),
     );
     expect(edited.body).toEqual({ id: ID, version: 2 });
     expect(NodeFS.existsSync(NodePath.join(data, "artifacts", `${ID}-versions`, "2.json"))).toBe(
@@ -140,7 +138,7 @@ describe.skipIf(!pgliteThere)("living docs in the database (preview PGlite)", ()
     const file = JSON.parse(NodeFS.readFileSync(NodePath.join(data, "artifacts", `${ID}.json`)));
     expect(file.version).toBe(1);
     const two = await hub.json(`/fleet/artifacts/${ID}/versions/2`);
-    expect(two.body).toMatchObject({ doc: ID, version: 2, change: "tab", author: "M9 helper" });
+    expect(two.body).toMatchObject({ doc: ID, version: 2, change: "tab", by: "rigo@example.com" });
     const one = await hub.json(`/fleet/artifacts/${ID}/versions/1`);
     expect(one.body.tabs[0].html).toBe("<p>Goal</p>");
   });

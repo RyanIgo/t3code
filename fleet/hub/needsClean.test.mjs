@@ -56,7 +56,7 @@ describe("#152 the one list's rules", () => {
     const workItems = {
       dev: {
         record: "materials|developer",
-        items: [item(3, { status: "done", blocked: approval("Go-ahead to deploy: PO close") })],
+        items: [item(3, { status: "done", blocked: approval("Approve the PO close wording?") })],
       },
     };
     expect(ids(needsList(workItems, chats, now))).toEqual(["dev:i3"]);

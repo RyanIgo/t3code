@@ -70,26 +70,6 @@
       "stage": "everyone",
       "what": "Living docs (charters' tabs and their versions) are read and saved in the hub's database; the doc files move in once, keeping ids, versions and links",
       "item": "#235 M9 Living docs in Postgres: charter docs and their versions move into the database so you can give feedback by text and other channels"
-    },
-    "dc8b3997f2c0-ok": {
-      "stage": "everyone",
-      "what": "Charter docs: click a paragraph to edit it in place (saves on its own), select words to comment, agents answer in the thread or suggest edits you accept or turn down; versions show who changed what",
-      "item": "#249 Charter docs you edit in place and comment on, like Notion"
-    },
-    "44497a68bd74-ok": {
-      "stage": "everyone",
-      "what": "A deploy waiting for Rigo's go-ahead shows on Your turn and the phone even when its item is Done, and the Deploys card offers Approve / Decline on it",
-      "item": "#252 A deploy's go-ahead never reaches Your turn when its item is already Done"
-    },
-    "cb1825a18440-ok": {
-      "stage": "everyone",
-      "what": "Sidebar agent cards say 'N with the agent' for items no helper is on, and keep 'building' for items a working helper is building",
-      "item": "#250 Sidebar agent card says building when nothing is"
-    },
-    "d7df04916a62-ok": {
-      "stage": "everyone",
-      "what": "A link request an agent is waiting on shows above the message box with Review and Decline, so it can be answered after later turns push its card out of view",
-      "item": "#251 Link-another-machine card never shows when you view the chat from another machine"
     }
   }
 }

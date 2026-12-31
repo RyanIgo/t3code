@@ -4,9 +4,6 @@ import { Button } from "~/components/ui/button";
 
 import type { Deploy, WorkItem } from "./workItems";
 
-/** Approve / Decline on a deploy stopped for Rigo's go-ahead, whatever its item's status. */
-export const GO_AHEAD_FLAG = "44497a68bd74-ok";
-
 /** The go-ahead `deploy` waits on, while its item's ask is still unanswered. */
 export function openGoAhead(
   deploy: Deploy,
