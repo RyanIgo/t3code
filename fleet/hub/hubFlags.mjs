@@ -21,8 +21,6 @@ export const HUB_FLAG_IDS = {
   // Refuses an ask, review or test card without its context lines. Its own flag, like cardRules:
   // on only once every machine has the desk.mjs that sends them.
   askContextRules: "77167126df2c_rules",
-  // desk workdoc publishes a Front-end or Maintenance agent's working doc.
-  workDocs: "e106fbc389f2-ok",
   // Rigo edits a living doc in place and comments on its words; agents only suggest.
   docEditing: "dc8b3997f2c0-ok",
   // A deploy's go-ahead lists on Needs you whatever its item's status (a Done item's too).
@@ -31,7 +29,12 @@ export const HUB_FLAG_IDS = {
 };
 
 /** Flags everyone has, still sent: desk tools on machines not updated yet read them. */
-export const SHIPPED_FLAGS = { nextRelease: true, charterShape: true, currentFlag: true };
+export const SHIPPED_FLAGS = {
+  nextRelease: true,
+  charterShape: true,
+  currentFlag: true,
+  workDocs: true,
+};
 
 /**
  * Whether flag `id` is on for this hub.

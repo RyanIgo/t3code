@@ -2638,11 +2638,6 @@ async function workdoc(args) {
   const answer = await call(`/fleet/workitems/${encodeURIComponent(chat)}`);
   if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
   const state = answer.body;
-  // Behind its release flag: a hub that names it off skips quietly, so a scheduled run never fails on it.
-  if (state.hubFlags?.workDocs === false) {
-    console.log("Working docs aren't on for this hub yet (#236); nothing published.");
-    return;
-  }
   const role = String(state.record ?? "").split("|")[1] ?? null;
   const kind = docKindFor(role);
   if (!kind || !state.app)
