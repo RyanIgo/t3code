@@ -779,11 +779,18 @@ export interface Deploy {
   readonly requestBatch: string | null;
   /** The hub pressed it itself: every item plumbing, confirmed by the auditor. */
   readonly auto: boolean;
+  /** Stopped on Rigo's go-ahead (`items deploy wait`): why, and the item it is raised on. */
+  readonly waitingFor: { readonly text: string; readonly item: number } | null;
   /** Machines that install after the release is done; `installedAt` once they have. */
   readonly followUps: ReadonlyArray<{
     readonly machine: string;
     readonly installedAt: string | null;
   }>;
+}
+
+function parseWait(raw: unknown): Deploy["waitingFor"] {
+  const wait = raw as Record<string, unknown> | null;
+  return wait && typeof wait.item === "number" ? { text: str(wait.text), item: wait.item } : null;
 }
 
 function parseDeploy(raw: unknown): Deploy | null {
@@ -816,6 +823,7 @@ function parseDeploy(raw: unknown): Deploy | null {
     cancelReason: strOrNull(entry.cancelReason),
     requestBatch: strOrNull(entry.requestBatch),
     auto: entry.auto === true,
+    waitingFor: parseWait(entry.waitingFor),
     followUps: Array.isArray(entry.followUps)
       ? entry.followUps.flatMap((followUp: unknown) => {
           const f = followUp as Record<string, unknown> | null;

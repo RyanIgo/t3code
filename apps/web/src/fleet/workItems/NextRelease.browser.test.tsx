@@ -185,3 +185,79 @@ it("shows each past release in one line, with what went in folded under it (#243
   await expect.element(screen.getByText(`#181 ${TITLES[181]}`)).toBeVisible();
   await expect.element(screen.getByText("https://github.com/example/repo/pull/9")).toBeVisible();
 });
+
+it("offers Approve and Decline on a release stopped for his go-ahead, even behind a queued one (#252)", async () => {
+  const held = parseWorkItems({
+    items: [
+      {
+        id: "wi_235",
+        number: 235,
+        title: "Living docs in Postgres",
+        // Done once its check passed: the go-ahead still shows here.
+        status: "done",
+        flagged: true,
+        comments: [],
+        blocked: {
+          kind: "approval",
+          text: "Go-ahead to deploy: four new database tables",
+          at: "2026-12-16T18:00:00.000Z",
+          answeredAt: null,
+        },
+      },
+    ],
+  });
+  const meta = parseItemsMeta({
+    batches: [
+      { id: "b111", number: 111, status: "approved", items: [235], summary: "Living docs" },
+      { id: "b112", number: 112, status: "approved", items: [140], summary: "Hand over" },
+    ],
+    deploys: [
+      {
+        id: "d111",
+        number: 111,
+        status: "running",
+        requestedAt: "2026-12-16T17:59:00.000Z",
+        startedAt: "2026-12-16T18:00:00.000Z",
+        requestBatch: "b111",
+        steps: [
+          {
+            at: "2026-12-16T18:00:00.000Z",
+            text: "Waiting for Rigo's go-ahead: four new database tables",
+          },
+        ],
+        waitingFor: { at: "2026-12-16T18:00:00.000Z", text: "four new database tables", item: 235 },
+      },
+      {
+        id: "d112",
+        number: 112,
+        status: "queued",
+        requestedAt: "2026-12-16T18:10:00.000Z",
+        requestBatch: "b112",
+      },
+    ],
+    nextRelease: { number: 113, items: [176] },
+  });
+  const onGoAhead = vi.fn(async () => undefined);
+  await using screen = await render(
+    <NextReleaseView
+      next={meta.nextRelease!}
+      deploys={meta.deploys}
+      batches={meta.batches}
+      items={held}
+      now={NOW}
+      onPress={async () => undefined}
+      onUndo={async () => undefined}
+      onLeaveOut={async () => undefined}
+      onPutBack={async () => undefined}
+      onAdd={async () => undefined}
+      onMoveToNext={async () => undefined}
+      onOpenItem={() => undefined}
+      onGoAhead={onGoAhead}
+    />,
+    { router: false },
+  );
+  const bar = screen.getByRole("group", { name: "Your go-ahead" });
+  await expect.element(bar.getByText("four new database tables", { exact: false })).toBeVisible();
+  await bar.getByRole("button", { name: "Approve" }).click();
+  expect(onGoAhead).toHaveBeenCalledWith("wi_235", "Approve");
+});

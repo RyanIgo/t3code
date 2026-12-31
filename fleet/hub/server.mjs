@@ -3436,6 +3436,7 @@ function needsOptions(doc) {
     stuckWaiting: true,
     waiting: waitingChats(doc),
     clean: true,
+    holdsAlways: HUB_FLAGS.holdsAlways,
     tickets: Object.values(doc.tickets ?? {}),
     parentOf: (threadId) =>
       parentChat(threadId, { workItems: doc.workItems, threads, work: doc.work }),

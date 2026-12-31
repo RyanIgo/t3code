@@ -21,6 +21,8 @@ import {
   timeAgo,
   type WorkItem,
 } from "./workItems";
+import { useReleaseFlag } from "../releaseFlags";
+import { GO_AHEAD_FLAG, GoAheadBar, openGoAhead } from "./GoAhead";
 
 /** What a press sends: the number and items on screen, so the hub can refuse a list that changed. */
 export interface ReleasePress {
@@ -157,6 +159,10 @@ function GoingCard(props: {
   readonly now: Date;
   readonly busy: boolean;
   readonly onUndo: () => void;
+  /** what the deploy is stopped on, with his answer; null when it isn't (or the flag is off). */
+  readonly goAhead: { readonly text: string; readonly item: WorkItem } | null;
+  readonly goAheadBusy: boolean;
+  readonly onGoAhead: (answer: "Approve" | "Decline") => void;
 }) {
   const { deploy } = props;
   const { name, batch } = releaseLabel(deploy, props.batches);
@@ -199,6 +205,9 @@ function GoingCard(props: {
           ))}
         </ol>
       ) : null}
+      {props.goAhead ? (
+        <GoAheadBar ask={props.goAhead} busy={props.goAheadBusy} onAnswer={props.onGoAhead} />
+      ) : null}
     </section>
   );
 }
@@ -219,9 +228,12 @@ export function NextReleaseView(props: {
   /** Takes back a release from before this view, so its items join the next one. */
   readonly onMoveToNext: (batch: string) => Promise<void>;
   readonly onOpenItem: (id: string) => void;
+  /** answers the go-ahead a deploy is stopped on (the item's raised ask). */
+  readonly onGoAhead?: (item: string, answer: "Approve" | "Decline") => Promise<void>;
 }) {
   const { next, deploys, batches } = props;
   const [busy, setBusy] = useState(false);
+  const goAheadOn = useReleaseFlag(GO_AHEAD_FLAG) && props.onGoAhead !== undefined;
   const [anyway, setAnyway] = useState(false);
   const byNumber = new Map(props.items.map((item) => [item.number, item]));
   const titleOf = (n: number) => `#${n} ${byNumber.get(n)?.title ?? ""}`.trim();
@@ -438,6 +450,17 @@ export function NextReleaseView(props: {
           // Undo takes back the queued one first, so only that one offers it.
           busy={busy || (deploy !== queued && queued !== null)}
           onUndo={() => run(props.onUndo)}
+          goAhead={goAheadOn ? openGoAhead(deploy, props.items) : null}
+          // Not held by the queued release behind it: the go-ahead is what lets this one finish.
+          goAheadBusy={busy}
+          onGoAhead={(answer) =>
+            run(() => {
+              const ask = openGoAhead(deploy, props.items);
+              return ask && props.onGoAhead
+                ? props.onGoAhead(ask.item.id, answer)
+                : Promise.resolve();
+            })
+          }
         />
       ))}
 
