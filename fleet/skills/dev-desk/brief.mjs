@@ -350,7 +350,7 @@ function stagedLines(release) {
  * `batch` is the hub's batch (with `release`), `chat` the dev thread, `steps` the repo's release
  * steps when found (AGENTS.md / CLAUDE.md), `worktree` where to check out the release branch.
  */
-export function releaseBrief(batch, { chat, steps = null, worktree = null } = {}) {
+export function releaseBrief(batch, { chat, steps = null, worktree = null, goAhead = null } = {}) {
   const desk = `node ~/.claude/skills/dev-desk/desk.mjs items`;
   const at = `--chat ${chat}`;
   const release = batch.release;
@@ -360,6 +360,10 @@ export function releaseBrief(batch, { chat, steps = null, worktree = null } = {}
     batch.auto
       ? `It ships by itself (#209): every item is plumbing, checked by its agent and confirmed by the auditor, so Rigo pressed nothing: ${batch.summary} (${items || "no items"}). If the release changes a migration or production data, login, permissions or security, secrets, hosting or cost, it still needs his go-ahead: record it with deploy step "Stopped: <why>", stop, and report to the dev thread.`
       : `Rigo approved it: ${batch.summary} (${items || "no items"}).`,
+    // A go-ahead he already answered (deploy wait → Approve) covers the migration or data change.
+    goAhead
+      ? `Rigo already gave the go-ahead for its critical change on #${goAhead.item} (${goAhead.answer}, ${goAhead.at.slice(0, 10)}): "${goAhead.text}". Don't stop for it again; carry it live.`
+      : "",
     release
       ? `Deploy it from release branch ${release.branch} at ${release.commit}${release.flags?.length ? ` (flags on: ${release.flags.join(", ")})` : ""}.`
       : "Its release branch isn't cut: stop and tell the dev thread (items release cut).",
@@ -429,4 +433,21 @@ export function nextReleaseLines(next) {
       : []),
     ...(next.blocked ?? []).map((entry) => `  Blocked: #${entry.item} ${entry.why}`),
   ];
+}
+
+/**
+ * The go-ahead Rigo already answered for a batch's critical change (a deploy wait on one of its
+ * items, answered and not declined), or null. A comment on the item answers it too (no answer text).
+ */
+export function answeredGoAhead(body, batch) {
+  const numbers = new Set(batch.items ?? []);
+  for (const item of body?.items ?? []) {
+    const raised = item.blocked;
+    if (!numbers.has(item.number) || !raised?.answeredAt) continue;
+    if (!raised.deployHold && !/^Go-ahead to deploy:/.test(String(raised.text ?? ""))) continue;
+    const answer = String(raised.answer ?? "Approve");
+    if (/decline/i.test(answer)) continue;
+    return { item: item.number, answer, at: raised.answeredAt, text: String(raised.text ?? "") };
+  }
+  return null;
 }

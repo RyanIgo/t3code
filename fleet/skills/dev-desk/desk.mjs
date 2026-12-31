@@ -30,6 +30,7 @@ import {
   hasPlan,
   planPrompt,
   releaseBrief,
+  answeredGoAhead,
   withoutPlan,
   releaseStepsFrom,
   nextReleaseLines,
@@ -1877,7 +1878,14 @@ async function items(sub, allArgs) {
           );
         } catch {}
       }
-      say(releaseBrief(batch, { chat, steps, worktree: options.worktree }));
+      say(
+        releaseBrief(batch, {
+          chat,
+          steps,
+          worktree: options.worktree,
+          goAhead: answeredGoAhead(answer.body, batch),
+        }),
+      );
       if (!batch.releaseHelper)
         say(
           `\n(Not handed over yet: once the helper's chat exists, run items release hand ${batch.number} --helper <its thread id>; the guard lets only that chat release this batch.)`,

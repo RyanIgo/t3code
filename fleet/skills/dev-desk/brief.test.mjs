@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  answeredGoAhead,
   auditMark,
   evaluatorBrief,
   flagMark,
@@ -187,6 +188,31 @@ describe("#84: the release helper's brief", () => {
     const text = releaseBrief(batch, { chat });
     expect(text).toContain("fleet/build-server.sh");
     expect(text).toContain("apps/server or packages");
+  });
+
+  it("says Rigo's answered go-ahead covers the critical change, so the helper doesn't stop again (release 111)", () => {
+    const hold = (answer) => ({
+      items: [
+        {
+          number: 61,
+          blocked: {
+            kind: "approval",
+            deployHold: "d1",
+            text: "Go-ahead to deploy: Release 4 adds a migration",
+            answeredAt: "2026-12-31T15:00:00.000Z",
+            ...(answer ? { answer } : {}),
+          },
+        },
+      ],
+    });
+    const goAhead = answeredGoAhead(hold(), batch);
+    expect(goAhead).toMatchObject({ item: 61, answer: "Approve" });
+    expect(releaseBrief(batch, { chat, goAhead })).toContain("already gave the go-ahead");
+    expect(answeredGoAhead(hold("Decline"), batch)).toBeNull();
+    expect(
+      answeredGoAhead({ items: [{ number: 61, blocked: { deployHold: "d1" } }] }, batch),
+    ).toBeNull();
+    expect(releaseBrief(batch, { chat })).not.toContain("already gave the go-ahead");
   });
 
   it("puts the server build in this repo's own release steps", async () => {
