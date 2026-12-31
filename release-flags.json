@@ -67,7 +67,7 @@
       "item": "#236 M7 Hand over: Developer agents run their own charters; Front-end and Maintenance each get one working doc"
     },
     "ba95651c63a3-ok": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Living docs (charters' tabs and their versions) are read and saved in the hub's database; the doc files move in once, keeping ids, versions and links",
       "item": "#235 M9 Living docs in Postgres: charter docs and their versions move into the database so you can give feedback by text and other channels"
     },
