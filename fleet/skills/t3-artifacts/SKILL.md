@@ -74,6 +74,15 @@ read and restore.
     in its answer); an empty tab, a new tab and your own working doc tab are written directly.
   - `comments <id>` lists the open threads and suggestions (`--all` for resolved and decided ones).
 
+### Numbered references on every page (Rigo, 1 Jan)
+
+Rigo gives feedback by speech-to-text, so everything he might point at carries a short number he
+can say: tabs and diagrams (D1, D2 …), every box in a diagram (`D2.3 Hub server` in its label),
+arrows that matter (D2.a, D2.b … in the label or a legend under the diagram), sections and
+paragraphs (1, 1.1 …), table rows, options and findings (P1, P2 …). He says "D3.4 should be two
+boxes" or "P2: skip it"; a number must mean the same thing on the next version, so add new ones at
+the end instead of renumbering.
+
 ### Diagrams in a living doc
 
 A diagram is a tab of the doc whose text is Mermaid; the page draws it, and Rigo adds boxes and
