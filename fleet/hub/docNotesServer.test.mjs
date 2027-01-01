@@ -61,6 +61,7 @@ async function startHub(data) {
   });
   return {
     output: () => output,
+    url: (path) => `http://127.0.0.1:${port}${path}`,
     json: async (path, init) => {
       const response = await fetch(`http://127.0.0.1:${port}${path}`, {
         headers: HEADERS,
@@ -287,5 +288,52 @@ describe.skipIf(!pgliteThere)("editing and commenting on a living doc (#249)", (
     expect(declined.body.status).toBe("declined");
     const doc = await hub.json(`/fleet/artifacts/${id}`);
     expect(doc.body.version).toBe(5);
+  });
+});
+
+describe.skipIf(!pgliteThere)("diagram tabs (#253)", () => {
+  let data;
+  let hub;
+  let id;
+  beforeAll(async () => {
+    data = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "hub-253-"));
+    hub = await startHub(data);
+    const made = await hub.json(
+      "/fleet/artifacts",
+      post({
+        kind: "doc",
+        title: "Charter #253",
+        thread: { environmentId: "", threadId: "thread-dev" },
+        tabs: [{ key: "charter", title: "Charter", html: "<p>Diagrams.</p>" }],
+      }),
+    );
+    id = made.body.id;
+  });
+  afterAll(async () => {
+    await hub?.stop();
+    NodeFS.rmSync(data, { recursive: true, force: true });
+  });
+
+  it("draws diagram tabs from Mermaid the hub serves, and a box's comment reaches the chat (#253)", async () => {
+    const page = await hub.json(`/a/${id}?plain`);
+    expect(page.body).toContain('"diagrams":true');
+    const mermaid = await fetch(hub.url("/fleet/artifacts/mermaid.js"), { headers: HEADERS });
+    expect(mermaid.status).toBe(200);
+    expect(mermaid.headers.get("content-type")).toContain("javascript");
+    await mermaid.arrayBuffer();
+    const src = "flowchart LR\n    page([Doc page]) --> hub[Hub server]\n";
+    const html = `<pre class="mermaid">${src.replace(/>/g, "&gt;")}</pre>`;
+    const made = await hub.json(
+      `/fleet/artifacts/${id}/tabs/diagram`,
+      post({ html, title: "Back-end flow", editor: "page" }),
+    );
+    expect(made.status).toBe(200);
+    const comment = await hub.json(
+      `/fleet/artifacts/${id}/comments`,
+      post({ tab: "diagram", quote: "hub[Hub server]", body: "Split this box.", editor: "page" }),
+    );
+    expect(comment.status).toBe(201);
+    const told = (await notices(hub, id)).map((n) => n.text);
+    expect(told.join("\n")).toContain("its words are Mermaid text");
   });
 });

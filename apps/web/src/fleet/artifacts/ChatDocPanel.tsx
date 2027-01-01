@@ -11,6 +11,7 @@ import { reloadMyNotes, useChatArtifacts, useMyNotes } from "./chatArtifactsData
 import { NOTES_TAB, PAGES_TAB, unseenTabs } from "./chatDoc.logic";
 import { readDocTab, showDocPanel, useDocPanelTab, useDocSeen } from "./chatDocStore";
 import { ArtifactsList } from "./ArtifactsPopup";
+import { useReleaseFlag } from "../releaseFlags";
 
 /** The chat's doc beside the chat, while its button has it open. */
 export function ChatDocPane(props: { readonly threadRef: ScopedThreadRef }) {
@@ -44,7 +45,10 @@ export function ChatDocPanel(props: {
   readonly onClose: () => void;
   readonly phone: boolean;
 }) {
-  const { threadRef, tab } = props;
+  const { threadRef, tab, onTab } = props;
+  const diagrams = useReleaseFlag("8fe0e8c6ce7d-ok");
+  // A diagram tab the doc page just added: shown here once the doc lists it.
+  const wanted = useRef<string | null>(null);
   const artifacts = useChatArtifacts(threadRef.threadId);
   const signedIn = signInState.useSelect((state) => state.signedIn);
   const mine = useMyNotes(threadRef.threadId, signedIn);
@@ -66,6 +70,26 @@ export function ChatDocPanel(props: {
   useEffect(() => {
     if (doc && onDocTab) readDocTab(doc, tab);
   }, [doc, onDocTab, tab]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens to the doc page's window (the iframe) for a diagram tab it added
+  useEffect(() => {
+    if (!diagrams) return;
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== frame.current?.contentWindow) return;
+      const data = event.data as { type?: unknown; key?: unknown } | null;
+      if (data?.type === "t3-doc:shown" && typeof data.key === "string") wanted.current = data.key;
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [diagrams]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the panel's tab lives in the doc panel store; it moves once the hub's doc lists the added tab
+  useEffect(() => {
+    const key = wanted.current;
+    if (key === null || !doc?.tabs.some((entry) => entry.key === key)) return;
+    wanted.current = null;
+    onTab(key);
+  }, [doc, onTab]);
 
   const pick = (next: string) => {
     if (doc?.tabs.some((entry) => entry.key === next))

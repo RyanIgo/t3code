@@ -1,7 +1,7 @@
 // The doc page's script, sent as source (docPage.mjs): self-contained, using only __DOC__, the DOM
 // and `wordDiff` sent beside it. Kept current from the doc's event stream (a 15-second check while
 // it is down). With `editing`: edit the text in place, comment on words, decide agents' suggestions.
-/* global wordDiff */
+/* global wordDiff, diagramTools */
 /* eslint-disable */
 export function docPageScript() {
   var D = window.__DOC__;
@@ -25,6 +25,15 @@ export function docPageScript() {
   var save = { state: "idle", timer: null, error: "", pending: null };
   var dirty = false;
   var app = document.getElementById("doc");
+  // Diagram tabs: Mermaid text in a <pre class="mermaid">, drawn here, edited from a toolbar.
+  var DIAG = D.diagrams === true;
+  var DG = DIAG ? diagramTools() : null;
+  var dsel = null; // the picked box { type: "node", id } or arrow { type: "edge", from, to }
+  var dmode = null; // { from }: the next box clicked gets an arrow from `from`
+  var dtimer = null;
+  var dcount = 0;
+  var srcOpen = false;
+  var adding = false; // the "+ Diagram" row is open
 
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) {
@@ -281,6 +290,27 @@ export function docPageScript() {
     return s;
   }
 
+  function diagramOf(tab) {
+    return DIAG && tab ? DG.source(tab.html) : null;
+  }
+  /* The text comments anchor to, as it is on screen now: the editor's words or the diagram's text. */
+  function screenText() {
+    var ds = document.getElementById("dsrc");
+    if (ds) return ds.value;
+    var c = document.getElementById("content");
+    return c ? plain(c) : null;
+  }
+  function foundIn(text) {
+    var found = {};
+    tabComments(active).forEach(function (t) {
+      found[t.comment_id] = locate(text, t.quote, t.anchor_start);
+    });
+    openSuggestions(active).forEach(function (s) {
+      found[s.suggestion_id] = s.channel === "tab" ? -2 : locate(text, s.quote, s.anchor_start);
+    });
+    return found;
+  }
+
   function tabComments(key) {
     return notes.comments.filter(function (c) {
       return c.tab === key && !c.parent_id;
@@ -377,6 +407,7 @@ export function docPageScript() {
           " open comment" +
           (n === 1 ? "" : "s") +
           "</button>";
+      if (DIAG && !v) h += '<button id="adddg" title="Add a diagram tab">+ Diagram</button>';
       h +=
         '<span class="saved' +
         (save.state === "error" ? " bad" : "") +
@@ -427,15 +458,31 @@ export function docPageScript() {
       h +=
         '<div class="banner">' +
         esc(nameOf(pv.author, pv.by)) +
-        " suggests this new " +
-        esc(tabTitle(doc.tabs, pv.tab)) +
-        ' tab, marked against yours (green added, red taken out).<span class="btns"><button class="primary" data-accept="' +
+        (diagramOf(tabOf(doc.tabs, pv.tab)) !== null
+          ? " suggests this change to the " +
+            esc(tabTitle(doc.tabs, pv.tab)) +
+            " diagram: drawn as suggested, then as it is now."
+          : " suggests this new " +
+            esc(tabTitle(doc.tabs, pv.tab)) +
+            " tab, marked against yours (green added, red taken out).") +
+        '<span class="btns"><button class="primary" data-accept="' +
         esc(pv.suggestion_id) +
         '">Accept</button><button data-decline="' +
         esc(pv.suggestion_id) +
         '">Turn down</button><button id="back">Back to the doc</button><span class="err">' +
         esc(error) +
         "</span></span></div>";
+    if (adding && !v)
+      h +=
+        '<div class="addrow">New diagram from: ' +
+        (D.starters || [])
+          .map(function (st) {
+            return '<button data-starter="' + esc(st.key) + '">' + esc(st.title) + "</button>";
+          })
+          .join("") +
+        '<button id="noadd">Cancel</button><span class="err">' +
+        esc(error) +
+        "</span></div>";
     var tabs = v && v.snap ? v.snap.tabs : doc.tabs;
     h += '<div class="tabs' + (v ? "" : " cur") + '" role="tablist">';
     for (var i = 0; i < tabs.length; i++) {
@@ -514,7 +561,7 @@ export function docPageScript() {
     if (draft && draft.tab === active)
       h +=
         '<div class="card new"><div class="ctitle">New comment</div><div class="quote">' +
-        esc(clip(draft.quote, 140)) +
+        esc(pinnedTo(draft.tab, draft.quote, draft.start)) +
         '</div><textarea id="draft" rows="3" placeholder="Say what should change, or ask…">' +
         esc(draft.body || "") +
         '</textarea><div class="acts"><button class="primary" id="post">Comment</button><button id="nodraft">Cancel</button><span class="err">' +
@@ -546,7 +593,11 @@ export function docPageScript() {
         (showResolved ? "Hide resolved (" : "Show resolved (") +
         resolved +
         ")</button>";
-    if (!h) h = '<p class="hint">Select words in the text to comment on them.</p>';
+    if (!h)
+      h =
+        diagramOf(tabOf(doc.tabs, active)) !== null
+          ? '<p class="hint">Click a box or arrow, then Comment, to pin a comment to it.</p>'
+          : '<p class="hint">Select words in the text to comment on them.</p>';
     return '<aside class="col" id="col">' + h + "</aside>";
   }
   function clip(s, n) {
@@ -554,6 +605,20 @@ export function docPageScript() {
       .replace(/\s+/g, " ")
       .trim();
     return s.length > n ? s.slice(0, n - 1) + "…" : s;
+  }
+  /* On a diagram, what a quote is pinned to in words ("Box: Hub server"), else the quote. */
+  function pinnedTo(tab, quote, at) {
+    var src = diagramOf(tabOf(doc.tabs, tab));
+    if (src === null || at == null || at < 0) return clip(quote, 120);
+    var g = DG.parse(src);
+    var p = DG.pins(src, at, at + quote.length);
+    var name = function (id) {
+      return (g.nodes[id] || {}).label || id;
+    };
+    if (p.edges.length === 1) return "Arrow: " + name(p.edges[0][0]) + " → " + name(p.edges[0][1]);
+    if (p.nodes.length)
+      return (p.nodes.length === 1 ? "Box: " : "Boxes: ") + p.nodes.map(name).join(", ");
+    return clip(quote, 120);
   }
   function threadCard(c, at) {
     var h =
@@ -568,7 +633,7 @@ export function docPageScript() {
       (at === -1 ? " lost" : "") +
       '">' +
       (at === -1 ? "On words that changed: " : "") +
-      esc(clip(c.quote, 120)) +
+      esc(pinnedTo(c.tab, c.quote, at)) +
       "</div>";
     h += msg(c);
     replies(c.comment_id).forEach(function (r) {
@@ -621,7 +686,12 @@ export function docPageScript() {
         '<div class="quote lost">The words it changes were edited since: "' +
         esc(clip(s.quote, 100)) +
         '"</div>';
-    else h += changedQuote(s);
+    else {
+      h += changedQuote(s);
+      if (diagramOf(tabOf(doc.tabs, s.tab)) !== null)
+        h +=
+          '<div class="hint"><a data-preview="' + esc(s.suggestion_id) + '">See it drawn</a></div>';
+    }
     h += replyBox(s.suggestion_id, "Comment");
     if (replying !== s.suggestion_id)
       h +=
@@ -738,6 +808,20 @@ export function docPageScript() {
     var h = head();
     var found = {};
     if (view) {
+      var vsrc = view.snap ? diagramOf(tabOf(view.snap.tabs, active)) : null;
+      if (vsrc !== null) {
+        var vprev = view.prev ? diagramOf(tabOf(view.prev.tabs, active)) : "";
+        h +=
+          '<div class="hist">' +
+          historyList() +
+          '<div><div class="dg" id="dgV"></div><pre class="dsrc">' +
+          sourceDiff(vprev == null ? "" : vprev, vsrc) +
+          "</pre></div></div>";
+        app.innerHTML = '<div class="wrap">' + h + "</div>";
+        draw(document.getElementById("dgV"), vsrc);
+        window.scrollTo(0, y);
+        return;
+      }
       var body = view.snap
         ? marked(
             view.prev ? tabOf(view.prev.tabs, active).html : "",
@@ -751,6 +835,19 @@ export function docPageScript() {
     }
     var tab = tabOf(doc.tabs, active);
     var pv = preview && suggestionById(preview);
+    var tsrc = diagramOf(tab);
+    if (pv && pv.status === "open" && tsrc !== null) {
+      var next = suggestedSource(tsrc, pv);
+      h +=
+        '<div class="dcmp"><h4>Suggested</h4><div class="dg" id="dgA"></div><h4>Now</h4><div class="dg" id="dgB"></div><pre class="dsrc">' +
+        sourceDiff(tsrc, next == null ? tsrc : next) +
+        "</pre></div>";
+      app.innerHTML = '<div class="wrap">' + h + "</div>";
+      if (next != null) draw(document.getElementById("dgA"), next);
+      draw(document.getElementById("dgB"), tsrc);
+      window.scrollTo(0, y);
+      return;
+    }
     if (pv && pv.status === "open") {
       h += '<div class="content">' + marked(tab.html, pv.replacement) + "</div>";
       app.innerHTML = '<div class="wrap">' + h + "</div>";
@@ -758,6 +855,11 @@ export function docPageScript() {
       return;
     }
     preview = null;
+    if (tsrc !== null) {
+      renderDiagram(h, tab, tsrc);
+      window.scrollTo(0, y);
+      return;
+    }
     if (!EDIT) {
       h +=
         '<div class="content" id="content">' +
@@ -776,7 +878,7 @@ export function docPageScript() {
       found = decorate(c, active);
       document.getElementById("colhost").outerHTML = column(found);
     }
-    if (flash) {
+    if (flash && c) {
       var kids = c.children;
       for (var k = 0; k < kids.length; k++)
         if (flash.indexOf(kids[k].outerHTML) === -1) kids[k].classList.add("changed");
@@ -790,16 +892,9 @@ export function docPageScript() {
   /* Only the column again (a reply box opened, a comment came in), the text left as typed. */
   function renderColumn() {
     var col = document.getElementById("col");
-    var c = document.getElementById("content");
-    if (!col || !c) return render();
-    var found = {};
-    var text = plain(c);
-    tabComments(active).forEach(function (t) {
-      found[t.comment_id] = locate(text, t.quote, t.anchor_start);
-    });
-    openSuggestions(active).forEach(function (s) {
-      found[s.suggestion_id] = s.channel === "tab" ? -2 : locate(text, s.quote, s.anchor_start);
-    });
+    var text = screenText();
+    if (!col || text === null) return render();
+    var found = foundIn(text);
     var typed = {};
     col.querySelectorAll(".rbox").forEach(function (b) {
       typed[b.dataset.for] = b.value;
@@ -814,11 +909,12 @@ export function docPageScript() {
       var n = openCount();
       if (chip) chip.textContent = n + " open comment" + (n === 1 ? "" : "s");
     }
+    pinDiagram();
   }
 
   /* ---- Saving the text ---- */
   function editingNow() {
-    var c = document.getElementById("content");
+    var c = document.getElementById("content") || document.getElementById("dsrc");
     return !!c && (dirty || document.activeElement === c);
   }
   function schedule() {
@@ -832,9 +928,10 @@ export function docPageScript() {
     if (!dirty) return save.pending || Promise.resolve();
     if (save.pending) return save.pending.then(flush);
     var c = document.getElementById("content");
-    if (!c) return Promise.resolve();
+    var ds = document.getElementById("dsrc");
+    if (!c && !ds) return Promise.resolve();
     var key = active;
-    var html = cleanHtml(c);
+    var html = ds ? DG.html(ds.value) : cleanHtml(c);
     var tab = tabOf(doc.tabs, key);
     dirty = false;
     if (html === tab.html) {
@@ -1007,6 +1104,453 @@ export function docPageScript() {
     placeTools();
   }
 
+  /* ---- Diagram tabs ---- */
+  var mermaidP = null;
+  function isDark() {
+    var m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(getComputedStyle(document.body).backgroundColor);
+    return m ? 0.299 * m[1] + 0.587 * m[2] + 0.114 * m[3] < 128 : false;
+  }
+  /* Mermaid comes from the hub itself, loaded the first time a diagram is shown. */
+  function mermaidReady() {
+    if (!mermaidP)
+      mermaidP = new Promise(function (resolve, reject) {
+        var s = document.createElement("script");
+        s.src = new URL(location.href).origin + "/fleet/artifacts/mermaid.js";
+        s.onload = function () {
+          window.mermaid.initialize({
+            startOnLoad: false,
+            securityLevel: "strict",
+            theme: isDark() ? "dark" : "default",
+            fontFamily: "system-ui,-apple-system,sans-serif",
+          });
+          resolve(window.mermaid);
+        };
+        s.onerror = function () {
+          mermaidP = null;
+          reject(new Error("Couldn't load the diagram drawer from the hub."));
+        };
+        document.head.appendChild(s);
+      });
+    return mermaidP;
+  }
+  /* Draws `src` into `host`; a mistake in the text keeps the last drawing and says where. */
+  function draw(host, src, done) {
+    if (!host) return;
+    var n = ++dcount;
+    host.dataset.n = String(n);
+    mermaidReady()
+      .then(function (m) {
+        return m.render("dgsvg" + n, src);
+      })
+      .then(function (r) {
+        if (host.dataset.n !== String(n)) return;
+        host.innerHTML = r.svg;
+        if (done) done(null);
+      })
+      .catch(function (e) {
+        ["dgsvg" + n, "ddgsvg" + n].forEach(function (id) {
+          var junk = document.getElementById(id);
+          if (junk && !host.contains(junk)) junk.remove();
+        });
+        if (host.dataset.n !== String(n)) return;
+        var text = String((e && e.message) || e)
+          .split("\n")
+          .slice(0, 3)
+          .join("\n");
+        if (done) done(text);
+        else if (!host.querySelector("svg"))
+          host.innerHTML = '<p class="derr">' + esc(text) + "</p>";
+      });
+  }
+  function renderDiagram(h, tab, src) {
+    if (!EDIT) {
+      h += '<div class="content" id="content"><div class="dg" id="dg"></div></div>';
+      app.innerHTML = '<div class="wrap">' + h + "</div>";
+      draw(document.getElementById("dg"), src);
+      return;
+    }
+    var flow = DG.flowchart(src);
+    var dis = flow ? "" : " disabled";
+    h +=
+      '<div class="page"><div class="main">' +
+      '<div class="dtools" id="dtools">' +
+      '<button data-dg="box"' +
+      dis +
+      ' title="Add a box (joined from the picked box)">+ Box</button>' +
+      '<button data-dg="arrow"' +
+      dis +
+      ' title="Draw an arrow from the picked box">→ Arrow</button>' +
+      '<button data-dg="group"' +
+      dis +
+      ' title="Put the picked box in a group">▭ Group</button>' +
+      '<select id="dshape" title="What the picked box is"' +
+      dis +
+      ">" +
+      '<option value="service">Service</option><option value="store">Data store</option>' +
+      '<option value="screen">Screen</option><option value="outside">Person or outside system</option>' +
+      "</select>" +
+      '<button data-dg="rename"' +
+      dis +
+      ' title="Rename the picked box">Rename</button>' +
+      '<button data-dg="remove"' +
+      dis +
+      ' title="Take the picked box out">Remove</button>' +
+      '<button data-dg="dir"' +
+      dis +
+      ' title="Lay it out across or down">⇄ ⇅</button>' +
+      '<span class="sep"></span>' +
+      '<button data-dg="comment" title="Comment on the picked box or arrow">💬 Comment</button>' +
+      "</div>" +
+      '<div class="dhint" id="dhint"></div>' +
+      '<div class="dg pick" id="dg"></div><div class="derr" id="derr"></div>' +
+      '<details class="dsrcbox" id="dsrcbox"' +
+      (srcOpen || !flow ? " open" : "") +
+      "><summary>Diagram text (Mermaid)</summary>" +
+      '<textarea id="dsrc" spellcheck="false"></textarea>' +
+      '<div class="acts"><button data-dg="textcomment" title="Comment on the selected text">💬 Comment on selected text</button></div>' +
+      "</details></div>" +
+      '<div id="colhost"></div></div>';
+    app.innerHTML = '<div class="wrap wide">' + h + "</div>";
+    document.getElementById("dsrc").value = src;
+    document.getElementById("colhost").outerHTML = column(foundIn(src));
+    if (dsel && dsel.type === "node" && !DG.parse(src).nodes[dsel.id]) dsel = null;
+    hint();
+    draw(document.getElementById("dg"), src, function (err) {
+      var de = document.getElementById("derr");
+      if (de) de.textContent = err ? "The diagram text has a mistake: " + err : "";
+      pinDiagram();
+    });
+  }
+  function redraw() {
+    var ds = document.getElementById("dsrc");
+    var host = document.getElementById("dg");
+    if (!ds || !host) return;
+    draw(host, ds.value, function (err) {
+      var de = document.getElementById("derr");
+      if (de) de.textContent = err ? "The diagram text has a mistake: " + err : "";
+      if (!err) pinDiagram();
+    });
+  }
+  function currentSrc() {
+    var ds = document.getElementById("dsrc");
+    return ds ? ds.value : diagramOf(tabOf(doc.tabs, active));
+  }
+  /* A toolbar change: new text in the editor, saved shortly and drawn now. */
+  function applySrc(next) {
+    var ds = document.getElementById("dsrc");
+    if (!ds || next === ds.value) return;
+    ds.value = next;
+    schedule();
+    redraw();
+    hint();
+  }
+  function hint() {
+    var el = document.getElementById("dhint");
+    var src = currentSrc();
+    if (!el || src == null) return;
+    var g = DG.parse(src);
+    var shape = document.getElementById("dshape");
+    var node = dsel && dsel.type === "node" ? g.nodes[dsel.id] : null;
+    if (shape) {
+      shape.disabled = !node || !DG.flowchart(src);
+      if (node) shape.value = DG.kindOf(node) === "other" ? "service" : DG.kindOf(node);
+    }
+    ["arrow", "rename", "remove"].forEach(function (k) {
+      var b = document.querySelector('[data-dg="' + k + '"]');
+      if (b) b.disabled = !node || !DG.flowchart(src);
+    });
+    var cb = document.querySelector('[data-dg="comment"]');
+    if (cb) cb.disabled = !dsel;
+    el.classList.toggle("act", !!dmode);
+    el.textContent = dmode
+      ? "Click the box the arrow goes to (Esc to stop)."
+      : !DG.flowchart(src)
+        ? "Boxes and arrows are added to flowcharts; change this diagram in its text below."
+        : node
+          ? "Picked: " + node.label + ". Keep one responsibility a box."
+          : dsel && dsel.type === "edge"
+            ? "Picked: the arrow " +
+              (g.nodes[dsel.from] || {}).label +
+              " → " +
+              (g.nodes[dsel.to] || {}).label +
+              "."
+            : "Click a box or arrow to pick it. Show how data moves between systems, not step-by-step logic.";
+  }
+  function nodeIdOf(g) {
+    var dataId = g.getAttribute("data-id");
+    if (dataId) return dataId;
+    var m = /flowchart-(.+)-\d+$/.exec(g.id || "");
+    return m ? m[1] : null;
+  }
+  /* Mermaid names an arrow's path "L_<from>_<to>_<n>"; ids may hold "_", so match the text's arrows. */
+  function edgeMatches(dataId, from, to) {
+    var head = "L_" + from + "_" + to + "_";
+    return dataId.indexOf(head) === 0 && /^\d+$/.test(dataId.slice(head.length));
+  }
+  function edgeOf(path) {
+    var dataId = path.getAttribute("data-id") || "";
+    var src = currentSrc() || "";
+    var edges = DG.parse(src).edges;
+    for (var i = 0; i < edges.length; i++)
+      if (edgeMatches(dataId, edges[i].from, edges[i].to))
+        return { from: edges[i].from, to: edges[i].to };
+    return null;
+  }
+  function labelEdge(label, svg) {
+    var inner = label.querySelector("[data-id]");
+    var id = inner && inner.getAttribute("data-id");
+    if (!id) return null;
+    var path = svg.querySelector('path.flowchart-link[data-id="' + CSS.escape(id) + '"]');
+    return path ? edgeOf(path) : null;
+  }
+  function nodesById(svg, id) {
+    return Array.prototype.filter.call(svg.querySelectorAll("g.node"), function (g) {
+      return nodeIdOf(g) === id;
+    });
+  }
+  function edgePaths(svg, from, to) {
+    return Array.prototype.filter.call(svg.querySelectorAll("path.flowchart-link"), function (p) {
+      return edgeMatches(p.getAttribute("data-id") || "", from, to);
+    });
+  }
+  /* Marks the picked box, the boxes and arrows comments are pinned to, and what suggestions change. */
+  function pinDiagram() {
+    var host = document.getElementById("dg");
+    var svg = host && host.querySelector("svg");
+    var src = currentSrc();
+    if (!svg || src == null || !EDIT) return;
+    svg.querySelectorAll(".sel,.pin,.on,.sug").forEach(function (el) {
+      el.classList.remove("sel", "pin", "on", "sug");
+    });
+    svg.querySelectorAll(".pinb").forEach(function (el) {
+      el.remove();
+    });
+    var count = {};
+    var firstThread = {};
+    function mark(p, cls, id) {
+      p.nodes.forEach(function (n) {
+        nodesById(svg, n).forEach(function (g) {
+          g.classList.add(cls);
+          if (id && focusThread === id) g.classList.add("on");
+        });
+        if (cls === "pin") {
+          count[n] = (count[n] || 0) + 1;
+          if (!firstThread[n]) firstThread[n] = id;
+        }
+      });
+      p.edges.forEach(function (e) {
+        edgePaths(svg, e[0], e[1]).forEach(function (el) {
+          el.classList.add(cls);
+        });
+      });
+    }
+    tabComments(active).forEach(function (c) {
+      if (c.resolved_at) return;
+      var at = locate(src, c.quote, c.anchor_start);
+      if (at !== -1) mark(DG.pins(src, at, at + c.quote.length), "pin", c.comment_id);
+    });
+    openSuggestions(active).forEach(function (s) {
+      if (s.channel === "tab") return;
+      var at = locate(src, s.quote, s.anchor_start);
+      if (at !== -1) mark(DG.pins(src, at, at + s.quote.length), "sug", null);
+    });
+    Object.keys(count).forEach(function (n) {
+      nodesById(svg, n).forEach(function (g) {
+        var box = g.getBBox();
+        var b = document.createElementNS("http://www.w3.org/2000/svg", "g");
+        b.setAttribute("class", "pinb");
+        b.setAttribute(
+          "transform",
+          "translate(" + (box.x + box.width - 3) + "," + (box.y + 3) + ")",
+        );
+        b.dataset.thread = firstThread[n];
+        b.innerHTML =
+          '<circle r="8"></circle><text text-anchor="middle" dy="4">' + count[n] + "</text>";
+        g.appendChild(b);
+      });
+    });
+    if (dsel && dsel.type === "node")
+      nodesById(svg, dsel.id).forEach(function (g) {
+        g.classList.add("sel");
+      });
+    if (dsel && dsel.type === "edge")
+      edgePaths(svg, dsel.from, dsel.to).forEach(function (el) {
+        el.classList.add("sel");
+      });
+  }
+  function startDraft(anchor) {
+    if (!anchor || !anchor.quote.trim()) return;
+    draft = { tab: active, quote: anchor.quote, start: anchor.start, body: "" };
+    flush();
+    renderColumn();
+    var box = document.getElementById("draft");
+    if (box) box.focus();
+  }
+  function uniqueKey() {
+    var key = "diagram";
+    for (var n = 2; tabOf(doc.tabs, key).key === key; n++) key = "diagram-" + n;
+    return key;
+  }
+  function addDiagramTab(starter) {
+    var key = uniqueKey();
+    var title = starter.key === "blank" ? "Diagram" : starter.title;
+    error = "";
+    flush()
+      .then(function () {
+        return post("/tabs/" + encodeURIComponent(key), {
+          html: DG.html(starter.src),
+          title: title,
+          baseVersion: doc.version,
+        });
+      })
+      .then(function (j) {
+        adding = false;
+        active = key;
+        /* Your own new tab: no "updated by" notice for it. */
+        if (j && j.version) doc.version = j.version;
+        dsel = null;
+        if (q.has("embed") && window.parent !== window)
+          window.parent.postMessage({ type: "t3-doc:shown", key: key }, "*");
+        return refresh(true);
+      })
+      .catch(function (e) {
+        error = e.message;
+        render();
+      });
+  }
+  /* What a suggestion would make of the diagram's text, or null when its words are gone. */
+  function suggestedSource(src, s) {
+    if (s.channel === "tab") return DG.source(s.replacement);
+    var at = locate(src, s.quote, s.anchor_start);
+    return at === -1 ? null : src.slice(0, at) + s.replacement + src.slice(at + s.quote.length);
+  }
+  function sourceDiff(before, after) {
+    return wordDiff(before, after)
+      .map(function (p) {
+        return p.op === "same" ? esc(p.text) : "<" + p.op + ">" + esc(p.text) + "</" + p.op + ">";
+      })
+      .join("");
+  }
+  /* Clicks on the diagram, its toolbar and the "+ Diagram" row; true when handled. */
+  function diagramClick(e) {
+    var t = e.target;
+    var b = t.closest && t.closest("button");
+    if (b && b.id === "adddg") {
+      adding = !adding;
+      error = "";
+      render();
+      return true;
+    }
+    if (b && b.id === "noadd") {
+      adding = false;
+      error = "";
+      render();
+      return true;
+    }
+    if (b && b.dataset.starter) {
+      var st = (D.starters || []).filter(function (x) {
+        return x.key === b.dataset.starter;
+      })[0];
+      if (st) {
+        b.disabled = true;
+        addDiagramTab(st);
+      }
+      return true;
+    }
+    var host = document.getElementById("dg");
+    if (!EDIT || !host || !document.getElementById("dsrc")) return false;
+    var src = currentSrc();
+    if (b && b.dataset.dg) {
+      diagramTool(b.dataset.dg, src);
+      return true;
+    }
+    if (!host.contains(t)) return false;
+    var svg = host.querySelector("svg");
+    if (!svg) return true;
+    var badge = t.closest(".pinb");
+    if (badge && badge.dataset.thread) {
+      openThread(badge.dataset.thread);
+      return true;
+    }
+    var g = t.closest("g.node");
+    var id = g && nodeIdOf(g);
+    var edge = null;
+    if (!id) {
+      var path = t.closest("path.flowchart-link");
+      var label = t.closest(".edgeLabel");
+      edge = path ? edgeOf(path) : label ? labelEdge(label, svg) : null;
+    }
+    var cluster = !id && !edge && t.closest("g.cluster");
+    if (dmode && id) {
+      var from = dmode.from;
+      dmode = null;
+      if (id !== from) {
+        var what = window.prompt("What passes along this arrow? (optional, e.g. 'saved comments')");
+        if (what !== null) applySrc(DG.addArrow(src, from, id, what));
+      }
+      hint();
+      return true;
+    }
+    if (id) dsel = { type: "node", id: id };
+    else if (edge) dsel = { type: "edge", from: edge.from, to: edge.to };
+    else if (cluster && cluster.id) {
+      var gid = cluster.id.replace(/^dgsvg\d+-/, "");
+      var at = src.search(new RegExp("subgraph\\s+" + gid.replace(/[^\w]/g, "") + "\\b"));
+      if (at !== -1) {
+        var lineEnd = src.indexOf("\n", at);
+        startDraft({
+          start: at,
+          quote: src.slice(at, lineEnd === -1 ? src.length : lineEnd).trim(),
+        });
+      }
+      return true;
+    } else dsel = null;
+    pinDiagram();
+    hint();
+    return true;
+  }
+  function diagramTool(tool, src) {
+    var node = dsel && dsel.type === "node" ? dsel.id : null;
+    var g = DG.parse(src);
+    if (tool === "box") {
+      var name = window.prompt("Name the box: one system, service or store (one responsibility)");
+      if (!name || !name.trim()) return;
+      var made = DG.addBox(src, name, node, "service");
+      dsel = { type: "node", id: made.id };
+      applySrc(made.src);
+    } else if (tool === "arrow" && node) {
+      dmode = { from: node };
+      hint();
+    } else if (tool === "group") {
+      var label = window.prompt("Name the group (e.g. 'Hub' or 'Procore')");
+      if (!label || !label.trim()) return;
+      applySrc(DG.addGroup(src, label, node ? [node] : []).src);
+    } else if (tool === "rename" && node) {
+      var next = window.prompt("New name for the box", (g.nodes[node] || {}).label || "");
+      if (next && next.trim()) applySrc(DG.rename(src, node, next));
+    } else if (tool === "remove" && node) {
+      if (
+        window.confirm("Take out " + ((g.nodes[node] || {}).label || node) + " and its arrows?")
+      ) {
+        dsel = null;
+        applySrc(DG.removeBox(src, node));
+      }
+    } else if (tool === "dir") {
+      applySrc(DG.setDirection(src, g.direction === "LR" || g.direction === "RL" ? "TD" : "LR"));
+    } else if (tool === "comment") {
+      if (dsel && dsel.type === "node") startDraft(DG.nodeAnchor(src, dsel.id));
+      else if (dsel && dsel.type === "edge") startDraft(DG.edgeAnchor(src, dsel.from, dsel.to));
+    } else if (tool === "textcomment") {
+      var ds = document.getElementById("dsrc");
+      if (ds && ds.selectionEnd > ds.selectionStart)
+        startDraft({
+          start: ds.selectionStart,
+          quote: ds.value.slice(ds.selectionStart, ds.selectionEnd),
+        });
+      else window.alert("Select words in the diagram text first.");
+    }
+  }
+
   function openThread(id) {
     focusThread = id;
     var c = commentById(id);
@@ -1017,6 +1561,7 @@ export function docPageScript() {
     document.querySelectorAll("mark.c").forEach(function (m) {
       m.classList.toggle("on", m.dataset.c === id);
     });
+    pinDiagram();
     var card = document.querySelector('[data-thread="' + id + '"]');
     if (card && card.scrollIntoView) card.scrollIntoView({ block: "nearest" });
   }
@@ -1025,6 +1570,7 @@ export function docPageScript() {
     if (e.target.closest("#tools, #addc")) e.preventDefault();
   });
   app.addEventListener("click", function (e) {
+    if (diagramClick(e)) return;
     var t = e.target.closest("button,a,mark.c,ins.sg,del.sg");
     if (!t) return;
     if (t.matches("mark.c")) {
@@ -1263,7 +1809,30 @@ export function docPageScript() {
   if (EDIT) {
     app.addEventListener("input", function (e) {
       if (e.target.id === "content") schedule();
+      if (e.target.id === "dsrc") {
+        schedule();
+        clearTimeout(dtimer);
+        dtimer = setTimeout(redraw, 500);
+      }
       if (e.target.id === "draft" && draft) draft.body = e.target.value;
+    });
+    app.addEventListener("change", function (e) {
+      if (e.target.id === "dshape" && dsel && dsel.type === "node")
+        applySrc(DG.setShape(currentSrc(), dsel.id, e.target.value));
+    });
+    app.addEventListener(
+      "toggle",
+      function (e) {
+        if (e.target.id === "dsrcbox") srcOpen = e.target.open;
+      },
+      true,
+    );
+    app.addEventListener("dblclick", function (e) {
+      var host = document.getElementById("dg");
+      var g = host && host.contains(e.target) && e.target.closest("g.node");
+      if (!g || !DG.flowchart(currentSrc())) return;
+      dsel = { type: "node", id: nodeIdOf(g) };
+      diagramTool("rename", currentSrc());
     });
     app.addEventListener("paste", function (e) {
       if (e.target.closest && e.target.closest("#content")) {
@@ -1274,6 +1843,10 @@ export function docPageScript() {
     });
     app.addEventListener("keydown", function (e) {
       if (e.target.id === "content" && e.key === "Escape") e.target.blur();
+      if (e.key === "Escape" && dmode) {
+        dmode = null;
+        hint();
+      }
       if (e.target.id === "draft" && e.key === "Enter" && (e.metaKey || e.ctrlKey))
         document.getElementById("post").click();
     });
@@ -1284,6 +1857,7 @@ export function docPageScript() {
           flush();
           setTimeout(placeTools, 0);
         }
+        if (e.target.id === "dsrc") flush();
       },
       true,
     );

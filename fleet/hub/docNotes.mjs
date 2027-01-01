@@ -186,8 +186,9 @@ const oneLine = (/** @type {string} */ value) => value.replace(/\s+/g, " ").trim
  * The message the doc's chat gets for a person's comment or reply (`thread`: a reply's first comment).
  * @param {{ id: string, title: string }} doc @param {string} tabTitle @param {any} comment
  * @param {{ quote: string | null } | null} thread
+ * @param {{ diagram?: boolean }} [options] diagram: the tab is a diagram, its words Mermaid text
  */
-export function commentNotice(doc, tabTitle, comment, thread = null) {
+export function commentNotice(doc, tabTitle, comment, thread = null, { diagram = false } = {}) {
   const who = displayName(comment.author, comment.by);
   const on = comment.quote ?? thread?.quote ?? null;
   const root = comment.parent_id ?? comment.comment_id;
@@ -196,6 +197,11 @@ export function commentNotice(doc, tabTitle, comment, thread = null) {
     "",
     comment.body,
     "",
+    ...(diagram
+      ? [
+          `That tab is a diagram: its words are Mermaid text, and the quote is the box or arrow he pinned it to. Keep it architecture level (one responsibility a box). Read it: node ~/.claude/skills/t3-artifacts/artifact.mjs read ${doc.id} --tab <tab>`,
+        ]
+      : []),
     `Answer in the thread: node ~/.claude/skills/t3-artifacts/artifact.mjs comment ${doc.id} --reply ${root} "<your answer>" --author "<who you are>"`,
     `Or propose a change he accepts: node ~/.claude/skills/t3-artifacts/artifact.mjs suggest ${doc.id} <tab> --find "<exact words>" --replace "<new words>" --reply ${root} --author "<who you are>"`,
     `Never write over his text; all threads: node ~/.claude/skills/t3-artifacts/artifact.mjs comments ${doc.id}`,

@@ -74,6 +74,24 @@ read and restore.
     in its answer); an empty tab, a new tab and your own working doc tab are written directly.
   - `comments <id>` lists the open threads and suggestions (`--all` for resolved and decided ones).
 
+### Diagrams in a living doc
+
+A diagram is a tab of the doc whose text is Mermaid; the page draws it, and Rigo adds boxes and
+arrows from its toolbar and pins comments to a box or an arrow. Use one for how data moves between
+systems and endpoints, for back-end features, front-end screens, and how agents and people talk.
+
+- Write one: `node artifact.mjs diagram <id> <tab> <file.mmd | -> --title "<Back-end flow>" --author "<who you are>" --base <version you read>`.
+  A new tab is written directly; over words already there it goes in as a suggestion.
+- Read one: `node artifact.mjs read <id> --tab <tab>` prints its Mermaid text.
+- A comment on a box quotes the box's line (`hub[Hub server]`), on an arrow the arrow's line. Change
+  it with `suggest <id> <tab> --find "<exact Mermaid words>" --replace "<new words>"`: he sees it
+  drawn before he accepts.
+- **Architecture level, never step-by-step logic** (Rigo, 1 Jan): each box is one system, service,
+  store or screen with one responsibility (a duck is a duck); arrows say what data passes
+  (`page -->|comments| hub`). No decision diamonds or loops; keep it to about 12 boxes, and split a
+  bigger picture into a second diagram. Start with `flowchart LR`; shapes: `id[Service]`,
+  `id[(Data store)]`, `id(Screen)`, `id([Person or outside system])`; group with `subgraph`.
+
 ## Mockups
 
 For a story's mockup round (dev-desk "Mockup first"), publish an HTML page with one

@@ -152,6 +152,20 @@ describe("the chat's messages", () => {
     expect(text).toContain('replied on "Charter #226" › Plan, on "the words"');
     expect(text).toContain("--reply 0123456789ab");
   });
+  it("a comment on a diagram says its words are Mermaid and how to read it", () => {
+    const comment = {
+      comment_id: "0123456789ab",
+      parent_id: null,
+      quote: "hub[Hub server]",
+      body: "Split this box.",
+      by: "rigo@x",
+      author: null,
+    };
+    const text = commentNotice(doc, "Back-end flow", comment, null, { diagram: true });
+    expect(text).toContain("its words are Mermaid text");
+    expect(text).toContain("read abcdef123456 --tab <tab>");
+    expect(commentNotice(doc, "Plan", comment)).not.toContain("Mermaid");
+  });
   it("one editing session lists what changed in each tab", () => {
     const text = editNotice(
       doc,

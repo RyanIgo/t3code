@@ -21,6 +21,8 @@ export const HUB_FLAG_IDS = {
   // Refuses an ask, review or test card without its context lines. Its own flag, like cardRules:
   // on only once every machine has the desk.mjs that sends them.
   askContextRules: "77167126df2c_rules",
+  // Diagram tabs on living docs: drawn from Mermaid text, boxes and arrows commented on.
+  diagrams: "8fe0e8c6ce7d-ok",
   // Rigo's answer of Pass, Done or Close on the hub closes the items it names, like a card pass.
 };
 

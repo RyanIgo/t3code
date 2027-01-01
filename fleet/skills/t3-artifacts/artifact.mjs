@@ -134,9 +134,30 @@ async function publish(arg) {
   );
 }
 
-async function read(id) {
-  if (!/^[a-z0-9]{12}$/.test(id ?? "")) fail("Usage: node artifact.mjs read <id>");
+const unescapeHtml = (value) =>
+  value
+    .replace(/<[^>]*>/g, "")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&");
+
+async function read(id, args = []) {
+  if (!/^[a-z0-9]{12}$/.test(id ?? "")) fail("Usage: node artifact.mjs read <id> [--tab <tab>]");
   const { hub, body: artifact } = await call(`/fleet/artifacts/${id}?read=lead`);
+  const only = option(args, "--tab");
+  if (only) {
+    // One tab's contents: a diagram tab prints its Mermaid text, any other tab its HTML.
+    const found = (artifact.tabs ?? []).find((entry) => entry.key === only);
+    if (!found) fail(`No tab "${only}" in that doc.`);
+    const diagram = /^\s*<pre class="mermaid"[^>]*>([\s\S]*)<\/pre>\s*$/.exec(found.html);
+    console.error(
+      `${found.title}: ${diagram ? "a diagram (Mermaid text)" : "HTML"}, changed in version ${found.version}; doc version ${artifact.version}.`,
+    );
+    console.log(diagram ? unescapeHtml(diagram[1]) : found.html);
+    return;
+  }
   console.log(
     JSON.stringify(
       {
@@ -214,6 +235,34 @@ async function tab(args) {
     console.error(
       "That tab has words Rigo or someone wrote, so your write went in as a suggestion he accepts or turns down; the text is unchanged until he does. Smaller changes read better: suggest <id> <tab> --find … --replace ….",
     );
+}
+
+/** A diagram tab written from Mermaid text; over Rigo's words it goes in as a suggestion. */
+async function diagram(args) {
+  const [id, key, file] = args;
+  if (!/^[a-z0-9]{12}$/.test(id ?? "") || !key || !file)
+    fail(
+      'Usage: node artifact.mjs diagram <id> <tab> <file.mmd | -> [--title "<tab title>"] [--author "<who you are>"] [--base <version you read>]',
+    );
+  const text = file === "-" ? NodeFS.readFileSync(0, "utf8") : NodeFS.readFileSync(file, "utf8");
+  if (
+    !/^\s*(?:%%.*\n\s*)*(flowchart|graph|sequenceDiagram|stateDiagram|erDiagram|classDiagram)\b/.test(
+      text,
+    )
+  )
+    fail("That isn't Mermaid text: start it with flowchart LR (or graph, sequenceDiagram, …).");
+  const escaped = text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+  const piped = NodeOS.tmpdir() + `/artifact-diagram-${process.pid}.html`;
+  NodeFS.writeFileSync(piped, `<pre class="mermaid">${escaped}</pre>`);
+  try {
+    await tab([id, key, piped, ...args.slice(3)]);
+  } finally {
+    NodeFS.rmSync(piped, { force: true });
+  }
 }
 
 /** The doc's comment threads and open suggestions, newest last. */
@@ -331,9 +380,10 @@ async function restore(args) {
 
 const [command, arg, ...rest] = process.argv.slice(2);
 if (command === "publish") await publish(arg);
-else if (command === "read") await read(arg);
+else if (command === "read") await read(arg, rest);
 else if (command === "list") await list();
 else if (command === "tab") await tab([arg, ...rest]);
+else if (command === "diagram") await diagram([arg, ...rest]);
 else if (command === "versions") await versions(arg);
 else if (command === "restore") await restore([arg, ...rest]);
 else if (command === "comments") await comments([arg, ...rest]);
@@ -341,5 +391,5 @@ else if (command === "comment") await comment([arg, ...rest]);
 else if (command === "suggest") await suggest([arg, ...rest]);
 else
   fail(
-    "Usage: node artifact.mjs publish <spec.json | -> | read <id> | list | tab <id> <tab> <file> | versions <id> | restore <id> <version> | comments <id> | comment <id> … | suggest <id> <tab> …",
+    "Usage: node artifact.mjs publish <spec.json | -> | read <id> [--tab <tab>] | list | tab <id> <tab> <file> | diagram <id> <tab> <file.mmd> | versions <id> | restore <id> <version> | comments <id> | comment <id> … | suggest <id> <tab> …",
   );

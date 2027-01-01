@@ -53,6 +53,13 @@ copy_hub() {
     -exec cp {} "$next/" \;
   # Like deploy-hub.sh: the migrations ship with the hub (the preview's own living-docs PGlite runs one).
   mkdir -p "$next/migrations" && cp "$repo_root"/fleet/hub/migrations/*.sql "$next/migrations/"
+  # Diagram tabs are drawn by Mermaid the hub serves; a deploy npm-installs it, the preview
+  # copies the one file from the tree's install (made here once if it is missing).
+  local mermaid="$repo_root/fleet/hub/node_modules/mermaid/dist/mermaid.min.js"
+  [[ -f "$mermaid" ]] || (cd "$repo_root/fleet/hub" && npm ci --no-audit --no-fund --loglevel=error) || true
+  if [[ -f "$mermaid" ]]; then
+    mkdir -p "$next/node_modules/mermaid/dist" && cp "$mermaid" "$next/node_modules/mermaid/dist/"
+  fi
   # Like deploy-hub.sh: without the flag file every hub-side release flag reads as off on the preview.
   cp "$repo_root/release-flags.json" "$next/release-flags.json"
   git -C "$repo_root" describe --always --dirty --abbrev=12 > "$next/hub-commit"

@@ -97,6 +97,7 @@ import {
   MAX_COMMENT,
   suggestionMeta,
 } from "./docNotes.mjs";
+import { diagramTools } from "./diagramTools.mjs";
 import {
   deliveryJobs,
   deliveryTarget,
@@ -783,6 +784,7 @@ const MAX_NOTE = 4000;
 
 const isGuestPath = (pathname) =>
   /^\/a\/[a-z0-9]{12}$/.test(pathname) ||
+  pathname === "/fleet/artifacts/mermaid.js" ||
   /^\/fleet\/artifacts\/[a-z0-9]{12}(?:\/(?:state|submit|files|events|versions|restore))?$/.test(
     pathname,
   ) ||
@@ -791,6 +793,21 @@ const isGuestPath = (pathname) =>
     pathname,
   ) ||
   pathname === "/fleet/whoami";
+
+// Diagram tabs are drawn by Mermaid served from the hub itself, never a CDN: the hub's npm
+// install puts it here (a preview hub gets a copy from fleet/dev-review.sh).
+const MERMAID_FILE = new URL("./node_modules/mermaid/dist/mermaid.min.js", import.meta.url);
+async function serveMermaid(res) {
+  const info = await NodeFSP.stat(MERMAID_FILE).catch(() => null);
+  if (!info) return send(res, 404, "Mermaid isn't installed on this hub (npm ci in its folder).");
+  res.writeHead(200, {
+    "content-type": MIME[".js"],
+    "content-length": info.size,
+    "cache-control": "public, max-age=86400",
+    "x-content-type-options": "nosniff",
+  });
+  NodeFS.createReadStream(MERMAID_FILE).pipe(res);
+}
 
 const artifactFile = (id) => NodePath.join(ARTIFACT_DIR, `${id}.json`);
 
@@ -1034,6 +1051,7 @@ async function handleArtifacts(pathname, req, res, login, owner) {
       artifact.kind === "doc"
         ? docPage(artifact, ARTIFACT_ASSETS.themeHead, {
             editing: docs?.has(artifact.id) === true,
+            diagrams: HUB_FLAGS.diagrams,
           })
         : artifactPage(artifact);
     res.writeHead(200, {
@@ -1052,6 +1070,10 @@ async function handleArtifacts(pathname, req, res, login, owner) {
     return true;
   }
   if (!pathname.startsWith("/fleet/artifacts")) return false;
+  if (pathname === "/fleet/artifacts/mermaid.js" && req.method === "GET") {
+    await serveMermaid(res);
+    return true;
+  }
   if (req.method === "OPTIONS") {
     res.writeHead(204, CORS);
     res.end();
@@ -1611,7 +1633,12 @@ async function handleDocNotes(id, action, sub, req, reply, login, owner) {
       if (person)
         await tellDocChat(
           doc,
-          commentNotice(doc, tabTitleOf(doc, tab), comment, thread),
+          commentNotice(doc, tabTitleOf(doc, tab), comment, thread, {
+            diagram:
+              HUB_FLAGS.diagrams &&
+              diagramTools().source(doc.tabs.find((entry) => entry.key === tab)?.html ?? "") !==
+                null,
+          }),
           login,
           at,
         );

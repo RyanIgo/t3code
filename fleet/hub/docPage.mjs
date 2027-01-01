@@ -2,6 +2,7 @@
 // event stream, and its versions (read one as it was, with what it changed marked, and restore it).
 // The hub writes it, so every surface that frames hub pages (side panel, Review, phone) shows it.
 
+import { DIAGRAM_STARTERS, diagramTools } from "./diagramTools.mjs";
 import { docPageScript } from "./docPageScript.mjs";
 import { wordDiff } from "./livingDocs.mjs";
 
@@ -88,16 +89,45 @@ button.link{border:0;background:none;color:var(--primary,#2f5bd3);padding:0;text
 .list em{font-style:normal;color:var(--muted-foreground,#59636e)}
 .tag{display:inline-block;font-size:10.5px;padding:0 6px;border-radius:999px;border:1px solid var(--border,#d0d7de)}
 .tag.suggestion{color:var(--success-foreground,#1a7f37)}.tag.agent{color:var(--primary,#2f5bd3)}.tag.comment{color:#9a6700}
+.addrow{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:6px 12px 8px;font-size:12.5px}
+.dtools{display:flex;gap:4px;flex-wrap:wrap;align-items:center;padding:8px 14px 4px}
+.dtools select{font:inherit;font-size:12px;border:1px solid var(--border,#d0d7de);border-radius:6px;padding:2px 4px;background:var(--background,#fff);color:inherit}
+.dtools button:disabled,.dtools select:disabled{opacity:.45;cursor:default}
+.dtools .sep{width:1px;align-self:stretch;background:var(--border,#d8dde3);margin:0 4px}
+.dhint{padding:0 14px;font-size:12px;color:var(--muted-foreground,#59636e);min-height:18px}
+.dhint.act{color:var(--primary,#2f5bd3);font-weight:600}
+.dg{padding:10px 14px;overflow-x:auto;min-height:60px}
+.dg svg{max-width:100%;height:auto}
+.dg.pick g.node,.dg.pick g.cluster,.dg.pick .edgeLabel,.dg.pick path.flowchart-link{cursor:pointer}
+.dg.pick path.flowchart-link{pointer-events:stroke}
+.dg g.node.sel :is(rect,polygon,circle,ellipse,path){stroke:var(--primary,#2f5bd3)!important;stroke-width:3px!important}
+.dg path.flowchart-link.sel{stroke:var(--primary,#2f5bd3)!important;stroke-width:3px!important}
+.dg g.node.pin :is(rect,polygon,circle,ellipse,path){stroke:#d4a000!important;stroke-width:3px!important}
+.dg path.flowchart-link.pin{stroke:#d4a000!important;stroke-width:3px!important}
+.dg g.node.on :is(rect,polygon,circle,ellipse,path){fill:color-mix(in srgb,#d4a000 30%,transparent)!important}
+.dg g.node.sug :is(rect,polygon,circle,ellipse,path){stroke:var(--success,#1a7f37)!important;stroke-width:3px!important;stroke-dasharray:5 3}
+.dg path.flowchart-link.sug{stroke:var(--success,#1a7f37)!important;stroke-dasharray:5 3}
+.dg .pinb{cursor:pointer}
+.dg g.node g.pinb circle{fill:#d4a000!important;stroke:#fff!important;stroke-width:1.5px!important;stroke-dasharray:none!important}
+.dg g.node g.pinb text{fill:#fff!important;font:600 10px system-ui,sans-serif}
+.derr{padding:0 14px;font-size:12.5px;color:var(--destructive,#cf222e);white-space:pre-wrap}
+.dsrcbox{margin:6px 14px 30px}.dsrcbox summary{cursor:pointer;font-size:12.5px;color:var(--muted-foreground,#59636e)}
+.dsrcbox textarea{width:100%;box-sizing:border-box;min-height:180px;margin-top:6px;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;border:1px solid var(--border,#d0d7de);border-radius:6px;padding:8px;background:var(--background,#fff);color:inherit;resize:vertical}
+.dsrcbox .acts{margin-top:4px}
+pre.dsrc{margin:6px 14px;padding:8px;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;border:1px solid var(--border,#d8dde3);border-radius:6px}
+.dcmp h4{margin:10px 14px 0;font-size:12.5px;color:var(--muted-foreground,#59636e)}
 `;
 
 /**
  * The doc's page, with T3's theme head (`themeHead`) so it follows light and dark. With
  * `editing` the text is edited in place and commented on.
  */
-export function docPage(artifact, themeHead = "", { editing = false } = {}) {
+export function docPage(artifact, themeHead = "", { editing = false, diagrams = false } = {}) {
   const boot = JSON.stringify({
     id: artifact.id,
     editing,
+    diagrams,
+    starters: diagrams ? DIAGRAM_STARTERS : [],
     doc: {
       title: artifact.title,
       version: artifact.version,
@@ -106,5 +136,5 @@ export function docPage(artifact, themeHead = "", { editing = false } = {}) {
     },
   }).replace(/</g, "\\u003c");
   const title = artifact.title.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
-  return `<!doctype html><html><head><meta charset="utf-8">${themeHead}<meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>${STYLE}</style></head><body><div id="doc"></div><script>window.__DOC__=${boot};</script><script>${wordDiff.toString()}\n(${docPageScript.toString()})();</script></body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8">${themeHead}<meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>${STYLE}</style></head><body><div id="doc"></div><script>window.__DOC__=${boot};</script><script>${wordDiff.toString()}\n${diagramTools.toString()}\n(${docPageScript.toString()})();</script></body></html>`;
 }
